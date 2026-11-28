@@ -190,8 +190,7 @@ function renderReplay() {
     const phase = { unpacking: "unpacking it", indexing: "indexing it" }[replaying.phase] || "starting";
     replace("replay", el("div", { class: "replay-head" },
       el("strong", {}, `Preparing ${replaying.name} for replay: ${phase}…`),
-      el("button", { onclick: exitReplay }, "Cancel")),
-    el("p", { class: "hint" }, "This happens once for each log, at a low priority; a long log takes a minute or so."));
+      el("button", { onclick: exitReplay }, "Cancel")));
     return;
   }
   const byHand = (t) => {
@@ -232,9 +231,7 @@ function renderReplay() {
       el("button", { id: "replay-play", onclick: () => setPlaying(!replaying.playing) }, "Play"),
       step(10, "+10 s"), step(60, "+1 min"), speed,
       el("label", { class: "replay-jump" }, "Jump to: ", jump),
-      el("span", { id: "replay-quiet", class: "hint" })),
-    el("p", { class: "hint" }, "Nothing can be changed while replaying. The strip shows each Dante device's worst-flow "
-      + "latency, late packets in red, and notes, alerts and the group's events as marks along the bottom."));
+      el("span", { id: "replay-quiet", class: "hint" })));
   requestAnimationFrame(drawReplayStrip);
   updateReplayTime();
 }
