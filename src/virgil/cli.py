@@ -111,9 +111,14 @@ def cmd_interfaces(args: argparse.Namespace) -> int:
         for i, profile in notes:
             print(f"{i.name} ({profile.description}): {profile.notes}")
 
-    if any(i.physical and i.mode is Timestamping.SOFTWARE for i in interfaces):
+    software = [i.name for i in interfaces if i.physical and i.mode is Timestamping.SOFTWARE]
+    if software:
         print()
-        print(f"Interfaces with software timestamping only: {SOFTWARE_WARNING}")
+        for name in software:
+            first, *rest = SOFTWARE_WARNING.split("\n")
+            print(f"{name}: {first}")
+            for line in rest:
+                print(" " * (len(name) + 2) + line)
 
     single = [name for name, found in slots.items() if not found.can_share]
     if single:

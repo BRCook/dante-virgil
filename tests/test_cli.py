@@ -668,3 +668,15 @@ def test_names_from_the_network_cant_send_escape_sequences_to_the_terminal(monke
         assert "Wing" in out and "\x1b" not in out and "\x07" not in out
     assert cli.main(["status", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["dante_devices"][0]["name"] == hostile  # exact, and escaped by JSON
+
+
+def test_interfaces_warns_beside_each_software_only_interface(monkeypatch, capsys):
+    from virgil import timestamping
+
+    monkeypatch.setattr(cli, "list_interfaces", lambda: list(INTERFACES.values()))
+    monkeypatch.setattr(timestamping, "slots_for", lambda *a, **k: timestamping.Slots(None, "unknown"), raising=False)
+    assert cli.main(["interfaces"]) == 0
+    out = capsys.readouterr().out
+    assert "enp5s0: Software timestamping is not stable enough for production use.\n" \
+           "        You may still use this interface, but it is not recommended." in out
+    assert "enp1s0: Software" not in out and "does not work" not in out

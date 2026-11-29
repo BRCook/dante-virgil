@@ -16,8 +16,8 @@ from typing import Any
 from virgil.interfaces import Interface, Timestamping, get_interface, list_interfaces
 
 SOFTWARE_WARNING = (
-    "Software timestamping does not work. It is not stable enough for "
-    "production use. You can continue if you insist, but you're on your own."
+    "Software timestamping is not stable enough for production use.\n"
+    "You may still use this interface, but it is not recommended."
 )
 
 
@@ -51,7 +51,7 @@ def check_ptp_interface(
 
     if interface.mode is Timestamping.SOFTWARE:
         if not accept_software:
-            return PtpChoice(name, None, "software", f"{name} only supports software timestamping. {SOFTWARE_WARNING}")
+            return PtpChoice(name, None, "software", f"{name} only supports software timestamping.\n{SOFTWARE_WARNING}")
         return PtpChoice(name, None)
 
     profile = interface.profile

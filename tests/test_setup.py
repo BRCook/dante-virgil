@@ -31,7 +31,7 @@ def test_a_profile_needs_agreeing_to():
 
 def test_software_timestamping_needs_agreeing_to():
     asked = check_ptp_interface("enp5s0", lookup=lookup)
-    assert asked.needs == "software" and "does not work" in asked.message
+    assert asked.needs == "software" and "not stable enough for production use" in asked.message
     assert check_ptp_interface("enp5s0", accept_software=True, lookup=lookup).needs is None
 
 
