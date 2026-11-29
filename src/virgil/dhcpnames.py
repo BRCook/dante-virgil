@@ -124,7 +124,7 @@ def apply_dhcpcd(text: str, ptp: str | None, mgmt: str | None) -> str:
     return "\n".join(lines) + ("\n" if lines else "")
 
 
-ADDED_MARKER = "# Added by Virgil, so this interface comes up"
+ADDED_MARKER = "# Added by Virgil"
 
 
 def configured_interfaces(texts: list[str]) -> set[str]:

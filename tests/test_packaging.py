@@ -136,3 +136,12 @@ def test_the_build_tools_are_pinned_and_checked(tmp_path):
     stripped = stripped.replace("pluggy==1.7.0 ; ", "pluggy==1.7.0 ; ").replace("\\\npathspec", "\npathspec")
     (tmp_path / "build-requirements.txt").write_text(stripped)
     assert any("without hashes (pluggy)" in p for p in check.problems(tmp_path))
+
+
+def test_purging_removes_virgils_backups_but_never_an_interface_setup():
+    """Virgil backs files up before editing them, and purging removes those. An interface setup it added stays: the
+    interface may be the one someone is connected through."""
+    for script in (PACKAGING.parent / "uninstall.sh", PACKAGING / "debian" / "postrm"):
+        text = script.read_text()
+        assert "rm -f /etc/network/interfaces.virgil-backup /etc/dhcpcd.conf.virgil-backup" in text, script.name
+        assert "{N;N;d}" not in text and "/etc/network/interfaces$" not in text, script.name  # no interface setup removed

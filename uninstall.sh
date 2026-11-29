@@ -68,6 +68,7 @@ systemctl enable --now chrony.service
 
 if $purge; then
     echo "Removing the config, the logs and history, and the $SERVICE_USER and dante-virgil-netaudio users"
+    rm -f /etc/network/interfaces.virgil-backup /etc/dhcpcd.conf.virgil-backup
     rm -rf "$CONFIG_DIR" /var/lib/dante-virgil /var/lib/dante-virgil-root /var/lib/dante-virgil-netaudio
     userdel "$SERVICE_USER" 2>/dev/null || true
     userdel dante-virgil-netaudio 2>/dev/null || true

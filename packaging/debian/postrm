@@ -35,6 +35,7 @@ case "$1" in
 esac
 
 if [ "$1" = purge ]; then
+    rm -f /etc/network/interfaces.virgil-backup /etc/dhcpcd.conf.virgil-backup
     rm -rf /etc/dante-virgil /var/lib/dante-virgil /var/lib/dante-virgil-root /var/lib/dante-virgil-netaudio
     userdel dante-virgil 2>/dev/null || true
     userdel dante-virgil-netaudio 2>/dev/null || true
