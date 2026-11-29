@@ -242,9 +242,18 @@ function virgils() {
   const own = {
     name: status.name, self: true, state: status.state, leader: status.leader, clock: status.clock,
     dante_devices: status.dante_devices, heard_ago: 0, serving: status.serving,
+    addresses: status.addresses, ptp_address: status.ptp_address,
   };
   const members = ((status.group || {}).members || []).map((m) => ({ ...m, self: false }));
   return [own, ...members];
+}
+
+// A Virgil's management address above its PTP address, small, in its card's top right corner.
+function addressBadge(v) {
+  const found = [(v.addresses || [])[0], v.ptp_address].filter(Boolean);
+  if (!found.length) return null;
+  return el("span", { class: "address-badge", title: "Management and PTP addresses" },
+    ...found.map((address) => el("span", {}, address)));
 }
 
 function renderChain() {
@@ -268,7 +277,8 @@ function renderChain() {
     }
     const silent = !v.self && (v.heard_ago === null || v.heard_ago > QUIET_AFTER);
     parts.push(el("article", { class: `node${v.state === "leader" ? " leader" : ""}${silent ? " silent" : ""}` },
-      el("p", { class: "node-name" }, v.name, v.self ? " (this Virgil)" : ""),
+      el("div", { class: "node-head" }, el("p", { class: "node-name" }, v.name, v.self ? " (this Virgil)" : ""),
+        addressBadge(v)),
       el("span", { class: "node-role" }, describeState(v.state, v.leader === status.name ? "this Virgil" : v.leader),
         " ", servingBadges(v.serving)),
       el("div", { class: "node-facts" }, clockFacts(v.clock).map((f) => el("p", {}, f))),

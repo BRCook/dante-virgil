@@ -124,7 +124,7 @@ Every Clock Box serves the same web UI, showing the whole group. Anyone who can 
 | Section          | What's there                                                                                         |
 |------------------|------------------------------------------------------------------------------------------------------|
 | **Alerts**       | Anything wrong with any Dante device.                                                                  |
-| **Timing chain** | Both Clock Boxes, how far apart they are, and each detected Dante device. The **v1** and **v2** badges show which PTP version each Clock Box serves, and which each Dante device follows. |
+| **Timing chain** | Both Clock Boxes, how far apart they are, and each detected Dante device. The **v1** and **v2** badges show which PTP version each Clock Box serves, and which each Dante device follows. Beside them, each Clock Box's management and PTP addresses. |
 | **This Virgil**  | Its clock, **Become leader**, the trim, PTPv1, **Sync time**, its interfaces, its certificate, and its version.    |
 | **Dante devices** | Every Dante device in the group and its settings.                                                         |
 | **Logging**      | Start, add notes, stop, download, see a summary of every measurement, and replay the session.                           |

@@ -49,7 +49,7 @@ from virgil.consoles import normalise_mac
 from virgil.files import UnsafeFileError, atomic_write, read_small_file
 from virgil.election import Change, Election, State
 from virgil.generate import Tuning, Role
-from virgil.group import GROUP_PORT, HEX_ID, PUBLIC_PORT, GroupError, outstanding_invites
+from virgil.group import GROUP_PORT, HEX_ID, PUBLIC_PORT, GroupError, Member, outstanding_invites
 from virgil.heartbeat import HEARTBEAT_PATH, Heartbeat, HeartbeatError, decode
 from virgil.interfaces import (Timestamping, get_interface, ipv4_addresses, ipv4_networks, is_link_local,
                                refresh_addresses)
@@ -1196,8 +1196,23 @@ class Daemon:
             await asyncio.sleep(30.0)
             try:
                 await self.check_still_member()
+                if self.rename_in_group():
+                    await self.push_members()
             except Exception:
                 log.exception("Couldn't check this Virgil's membership")
+
+    def rename_in_group(self) -> bool:
+        """This Virgil was renamed: change its name in the group's member list too, where every member, this one
+        included, finds the names it shows. Only once its clock has settled, as for any change to the member list."""
+        group = self.config.group
+        entry = group.members.get(self.config.id) if group is not None else None
+        if entry is None or entry.name == self.config.name or not self.clock_settled():
+            return False
+        updated = copy.deepcopy(group)
+        updated.members[self.config.id] = Member(self.config.name, entry.cert,
+                                                 shared.next_stamp(entry.changed, time.time()))
+        self._member_list_changed(membership.merge(group, updated.members, updated.removed), "this Virgil")
+        return True
 
     async def control_remove(self, request: web.Request) -> web.Response:
         try:
@@ -2193,6 +2208,7 @@ class Daemon:
                     "version": beat.version if beat else None,
                     "heard_ago": round(now - peer.heard_at, 1) if peer else None,
                     "addresses": self.addresses_for(virgil_id),
+                    "ptp_address": beat.ptp_address if beat else None,
                     "ptp_identity": beat.ptp_identity if beat else None,
                     "ptp_warnings": list(beat.ptp_warnings) if beat else [],
                     "dante_devices": list(beat.dante_devices) if beat else [],
@@ -2213,6 +2229,9 @@ class Daemon:
                 "product": "Virgil",
                 "version": __version__,
                 "id": self.config.id,
+                # This Virgil's management and PTP addresses, as the page shows them on its card.
+                "addresses": list(self.addresses),
+                "ptp_address": self.ptp_addresses[0] if self.ptp_addresses else None,
                 # This Virgil's clock, so the page can judge Virgil's timestamps by it rather than by its own device's.
                 "now": time.time(),
                 "name": self.config.name,

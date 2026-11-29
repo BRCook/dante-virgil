@@ -299,3 +299,19 @@ def test_an_unsettled_virgil_can_leave_but_cant_remove_or_stamp_the_future(tmp_p
     latest, group = asyncio.run(scenario())
     assert configs["B"].id not in group.members  # B left
     assert group.removed[configs["B"].id].changed == pytest.approx(latest + 0.001)  # not five years on
+
+
+def test_a_renamed_virgil_renames_itself_in_the_member_list(tmp_path):
+    """Every member finds names in the member list, so a rename has to reach it (and only once settled)."""
+    paths, identities, configs = make_three(tmp_path)
+    from virgil.daemon import Daemon
+
+    a = Daemon(paths["A"], identities["A"])
+    a.config.name = "Box A, renamed"
+    assert not a.rename_in_group()  # still listening for a leader: not yet
+    a.election.resume(State.LEADER, None, 0.0)
+    before = a.config.group.members[a.config.id].changed
+    assert a.rename_in_group()
+    entry = a.config.group.members[a.config.id]
+    assert entry.name == "Box A, renamed" and entry.changed > before and a.name_of(a.config.id) == "Box A, renamed"
+    assert not a.rename_in_group()  # done: nothing more to change

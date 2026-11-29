@@ -663,7 +663,7 @@ Each Virgil has one configuration file, `/etc/dante-virgil/virgil.toml`. The web
 | Setting | Default | Meaning |
 |---|---|---|
 | `id` | generated at install | The Virgil ID, which identifies this Virgil within its group. |
-| `name` | the host name | The name shown in the web UI and in other Virgils' status. |
+| `name` | the host name | The name shown in the web UI and in other Virgils' status. A new name also replaces the old one in the group's member list. |
 | `ptp_interface`, `mgmt_interface` | none | The chosen interfaces \[see [Choosing Interfaces](#choosing-interfaces)\]. |
 | `nic_profile` | none | The NIC profile in use, if any. |
 | `trim_ppb` | 0 | The PHC's rate while this Virgil leads, in parts per billion.|
