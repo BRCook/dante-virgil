@@ -249,10 +249,10 @@ function virgils() {
 
 // A Virgil's management address above its PTP address, small, in its card's top right corner.
 function addressBadge(v) {
-  const found = [(v.addresses || [])[0], v.ptp_address].filter(Boolean);
+  const found = [["M", (v.addresses || [])[0]], ["P", v.ptp_address]].filter(([, address]) => address);
   if (!found.length) return null;
   return el("span", { class: "address-badge", title: "Management and PTP addresses" },
-    ...found.map((address) => el("span", {}, address)));
+    ...found.map(([label, address]) => el("span", {}, `${label}: ${address}`)));
 }
 
 function renderChain() {
