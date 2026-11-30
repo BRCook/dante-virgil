@@ -123,8 +123,8 @@ def cmd_interfaces(args: argparse.Namespace) -> int:
     single = [name for name, found in slots.items() if not found.can_share]
     if single:
         print()
-        print(f"{', '.join(single)}: {slots[single[0]].describe()}. ptp4l and Virgil's PTPv1 can't both use "
-              "the NIC's transmit timestamps, so when both run, PTPv1 takes its transmit timestamps from the kernel.")
+        print(f"{', '.join(single)}: {slots[single[0]].describe()}. When PTPv1 and PTPv2 both run, PTPv1 will use "
+              "software transmit timestamps.")
 
     unknown = [i for i in interfaces if i.ptp_capable and i.profile is None]
     if unknown:
@@ -189,7 +189,7 @@ def _check_name(name: str) -> str:
 
 def cmd_config_set(args: argparse.Namespace) -> int:
     key, value = args.key, args.value
-    # Anything that asks a question comes before the config is read. virgild saves its own changes to the same
+    # Anything that asks a question comes before the config is read. virgild saves its changes to the same
     # file (the trim, the member list), and a config read before a question and saved after the answer would
     # undo whatever virgild changed while the question sat on the screen.
     chosen = _choose_ptp_interface(value, args.yes) if key == "ptp_interface" else None
@@ -260,8 +260,7 @@ def _offer_stanza(interface: str, config, assume_yes: bool) -> None:
     known = configured()
     if known is None or interface in known:
         return
-    print(f"{interface} isn't set up in the OS (there's no setup for it in /etc/network/interfaces), so it "
-          "won't have an address after a reboot.")
+    print(f"{interface} is not set up in /etc/network/interfaces: this interface will not come up after a reboot.")
     if not confirm("Add a standard DHCP setup for it, and bring it up now?", default=True, assume_yes=assume_yes):
         return
     from virgil.files import atomic_write
@@ -321,7 +320,7 @@ def cmd_role(args: argparse.Namespace) -> int:
         # used to ask systemd what was running first, like the other role commands, so on a machine without
         # systemctl (the test container, for one) it failed before it had even checked the config.
         if config_file.load(args.config).observe_only:
-            raise CliError("observe_only is set, so virgild doesn't manage roles. Use 'virgilctl role leader'.")
+            raise CliError("observe_only is set: virgild doesn't manage roles. Use 'virgilctl role lead'.")
         status, body = asyncio.run(_control("POST", LEAD_PATH, args.control))
         if status >= 300:
             raise CliError(body.get("error", f"virgild refused ({status})"))
@@ -389,8 +388,8 @@ def cmd_tls_show(args: argparse.Namespace) -> int:
     print(f"  Fingerprint: {fp}")
     web = tls_module.web_identity(args.tls_dir)
     if web is None:
-        print("Web certificate: none. Browsers on ports 443 and 8742 get the identity certificate, and warn about it.")
-        print("  To use your own: sudo virgilctl tls import-web --cert fullchain.pem --key privkey.pem")
+        print("Web certificate: none installed.")
+        print("  To import one: sudo virgilctl tls import-web --cert fullchain.pem --key privkey.pem")
         return 0
     print("Web certificate (browsers on ports 443 and 8742):")
     for line in _certificate_lines(tls_module.inspect(web.cert_path)):
@@ -434,23 +433,22 @@ def cmd_tls_import_web(args: argparse.Namespace) -> int:
     if (info["not_after"] - now) / 86400 < tls_module.EXPIRY_WARNING_DAYS:
         print(f"Warning: it expires in under {tls_module.EXPIRY_WARNING_DAYS} days.")
     if not info["names"]:
-        print("Warning: it has no subject alternative names, so browsers won't accept it for any address.")
+        print("Warning: the provided certificate has no subject alternative names. Browsers will not accept it.")
     else:
         own = _own_names()
         covered = [n for n in own if tls_module.covers(info, n)]
         if covered:
             print(f"It covers this Virgil as: {', '.join(covered)}")
         else:
-            print(f"Warning: it doesn't cover any of this Virgil's names or addresses ({', '.join(own)}), "
-                  "so browsers will still warn unless you browse to a name it does cover.")
+            print(f"Warning: the provided certificate does not cover any of this Virgil's names or addresses ({', '.join(own)}).")
     if info["self_signed"]:
-        print("Note: it's self-signed, so each browser has to trust it directly.")
+        print("Note: it's self-signed. Browsers will not trust it by default.")
     if not confirm("Use it for ports 443 and 8742?", default=True, assume_yes=args.yes):
         print("Not changed.")
         return 0
     tls_module.install_web(cert, key, args.tls_dir, owner=args.owner or None)
     _restart_virgild()
-    print("Installed. Browse to https://<this Virgil>/ and the page should be trusted, if your machine trusts the issuer.")
+    print("Installed.")
     return 0
 
 
@@ -510,7 +508,7 @@ def cmd_group_invite(args: argparse.Namespace) -> int:
         raise CliError("choose a management interface first: virgilctl config set mgmt_interface <name>")
     addresses = ipv4_addresses(config.mgmt_interface)
     if not addresses:
-        raise CliError(f"{config.mgmt_interface} has no IPv4 address")
+        raise CliError(f"{config.mgmt_interface} has no IP address")
     cert = tls.default_identity(args.tls_dir).cert_pem
     secret, expires = groups.create_invite(config.group, time.time(), lifetime=args.minutes * 60)
     config_file.save(config, args.config)
@@ -586,7 +584,7 @@ def _clean(value):
     Names of Dante devices and of other Virgils, alert titles and the like come from whatever is on the network,
     and virgilctl prints them to a terminal, often as root. A name containing escape sequences could otherwise
     move the cursor, recolour or rewrite what's on the screen, or worse on some terminals. Works through lists
-    and dicts, so a whole status reply can be cleaned at once.
+    and dicts: a whole status reply can be cleaned at once.
     """
     if isinstance(value, str):
         return "".join(c if c.isprintable() else "\N{REPLACEMENT CHARACTER}" for c in value)
@@ -598,7 +596,7 @@ def _clean(value):
 
 
 def fetch_status(tls_dir: Path, port: int = groups.PUBLIC_PORT) -> dict:
-    """Ask the local virgild for its status, trusting only this Virgil's own certificate.
+    """Ask the local virgild for its status, trusting only this Virgil's certificate.
 
     The reply is as virgild gave it. Anything printed from it goes through _clean first; only --json prints it
     untouched (JSON escapes control characters itself, and whatever reads it should get the names exactly).
@@ -653,7 +651,7 @@ def _versions(dante: dict) -> str | None:
 def _describe_device(dante: dict | None, heard: dict | None, virgil: str = "this Virgil") -> str:
     """One line about a Dante device, from netaudio's view if there is one.
 
-    virgil is the Virgil the device belongs to, so a member's console reads
+    virgil is the Virgil the device belongs to: a member's Dante device reads
     "following Box B" rather than "following this Virgil".
     """
     following = (dante or heard or {}).get("follows_this_virgil")
@@ -674,7 +672,7 @@ def _describe_device(dante: dict | None, heard: dict | None, virgil: str = "this
 
 
 def _duration(ns: int | float) -> str:
-    """A signed time offset. Always in nanoseconds, so figures can be compared at a glance."""
+    """A signed time offset, always in nanoseconds, for comparing figures at a glance."""
     return f"{ns:+,.0f} ns"
 
 
@@ -751,7 +749,7 @@ def cmd_events(args: argparse.Namespace) -> int:
         detail = f" ({event['summary']})" if event.get("summary") else ""
         print(f"{when}  {event['event']:10s}  {event['label']} on {event['device']}: {event['title']}{detail}{lasted}")
     if alerts is None:
-        print("(This Virgil isn't watching for alerts, since netaudio isn't running here.)")
+        print("(Alerts require netaudio, which isn't running on this Virgil.)")
     elif alerts.get("supported") is False:
         print("(This Virgil's netaudio doesn't report issues; alerts need netaudio 2.0.0 or later.)")
     return 0
@@ -795,14 +793,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     for alert in (status.get("alerts") or {}).get("open") or []:
         print(f"  ALERT: {_alert_line(alert)}")
     for alert in (status.get("alerts") or {}).get("recovering") or []:
-        print(f"  Recovering: {alert['device']}: {alert['title']} (netaudio is still confirming it; "
-              "the device reports it's synchronised)")
+        print(f"  Recovering: {alert['device']}: {alert['title']} (the device reports that it's synchronised)")
     for member in (status.get("group") or {}).get("members", []):
         for alert in member.get("alerts") or []:
             print(f"  ALERT from {member['name']}: {_alert_line(alert)}")
     for line in _update_lines(status):
         print(f"  {line}")
-    # Member addresses, so a follower's clock source can be shown by name.
+    # Member addresses, for showing a follower's clock source by name.
     names = {address: "this Virgil" for address in status.get("addresses") or []}
     for member in (status.get("group") or {}).get("members", []):
         for address in member.get("addresses") or []:
@@ -822,7 +819,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     if ptp.get("interface") and ptp.get("link_up") is False:
         print(f"  PTP interface {ptp['interface']} has no link")
     elif ptp.get("interface") and ptp.get("has_address") is False:
-        print(f"  PTP interface {ptp['interface']} has no IPv4 address")
+        print(f"  PTP interface {ptp['interface']} has no IP address")
     elif ptp.get("watching"):
         identity = ptp.get("identity") or "not announced yet"
         print(f"  PTP grandmaster: {identity}")
@@ -833,7 +830,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         for device in devices:
             print("  " + _describe_device(dante.get(device["address"]), device))
     if netaudio is not None and netaudio.get("running", True) and netaudio.get("reachable") is False:
-        print("  WARNING: can't reach netaudio's daemon (systemctl status dante-virgil-netaudio)")
+        print("  WARNING: can't reach netaudio (systemctl status dante-virgil-netaudio)")
     for warning in ptp.get("warnings") or []:
         print(f"  WARNING: {warning}")
     for device in status.get("dante_devices") or []:
@@ -885,9 +882,8 @@ def _check_settled(config, args: argparse.Namespace) -> None:
     try:
         status = fetch_status(args.tls_dir)
     except CliError:
-        raise CliError("virgild isn't running, so this Virgil can't tell whether its clock has settled with its group "
-                       "(see virgil.shared): start it (systemctl start dante-virgil), or make the change on another "
-                       "member") from None
+        raise CliError("virgild isn't running: Virgil cannot tell if its clock has settled. Start Virgil "
+                       "(systemctl start dante-virgil), or make the change on another member.") from None
     if not shared.clock_settled(True, status.get("state"), bool((status.get("clock") or {}).get("synchronised"))):
         raise CliError(shared.UNSETTLED)
 
@@ -944,7 +940,7 @@ def _auto_trim_line(status: dict) -> str | None:
         return "Auto-trim: off"
     if auto.get("paused"):
         since = f" ({_ago(auto['paused_at'])}; resumes within 10 minutes)" if auto.get("paused_at") else ""
-        return f"Auto-trim: PAUSED, because {auto['paused']}{since}"
+        return f"Auto-trim: paused ({auto['paused']}){since}"
     last = auto.get("last")
     if not last:
         return "Auto-trim: on, no changes yet" if status.get("state") == "leader" else None
@@ -957,7 +953,7 @@ def cmd_trim(args: argparse.Namespace) -> int:
         status = _clean(fetch_status(args.tls_dir))
         leading = status.get("state") == "leader"
         print(f"{status['name']}: trim {status.get('trim_ppb', 0) / 1000:+.3f} ppm, "
-              + ("leading" if leading else "not leading, so not in use"))
+              + ("leading" if leading else "not in use (not leading)"))
         line = _auto_trim_line(status)
         if line:
             print(f"  {line}")
@@ -985,12 +981,11 @@ def cmd_trim(args: argparse.Namespace) -> int:
     config.trim_ppb = trim
     config_file.save(config, args.config)
     if leading:
-        print(f"{config.name} is leading, so its PHC changes to {trim / 1000:+.3f} ppm within a few seconds.")
+        print(f"{config.name} is leading")
     else:
         print(f"Set {config.name}'s trim to {trim / 1000:+.3f} ppm. It only takes effect while it leads.")
     if config.auto_trim:
-        print("Auto-trim is on, so it will carry on adjusting from here. "
-              "To stop it: sudo virgilctl config set auto_trim false")
+        print("Auto-trim is on and will keep adjusting from here. To turn it off: sudo virgilctl config set auto_trim false")
     return 0
 
 
@@ -1113,7 +1108,7 @@ def build_parser() -> argparse.ArgumentParser:
     tls_commands.add_parser("show", help="show the identity certificate, and any web certificate").set_defaults(
         func=cmd_tls_show)
     import_web = tls_commands.add_parser(
-        "import-web", help="use your own certificate (your CA's, or a public CA's) for the ports people browse to")
+        "import-web", help="use a certificate from your CA, or a public one, for the ports people browse to")
     import_web.add_argument("--cert", required=True, help="the certificate, with any intermediates (a full chain)")
     import_web.add_argument("--key", required=True, help="its private key, unencrypted")
     import_web.add_argument("--yes", action="store_true", help="don't ask; for renewal hooks such as certbot's")

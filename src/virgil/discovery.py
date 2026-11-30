@@ -2,7 +2,7 @@
 
 Each Virgil advertises itself as `_dante-virgil._tcp`, on its management
 interface's addresses only, with its Virgil ID, version, ports and group ID.
-Every Virgil it hears is reported through a callback, members or not, so the
+Every Virgil it hears is reported through a callback, members or not, and the
 web UI can show groups that a new Virgil could join.
 """
 

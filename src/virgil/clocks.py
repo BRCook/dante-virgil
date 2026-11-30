@@ -1,13 +1,13 @@
 """Reading what chrony and phc2sys are doing, for status and heartbeats.
 
 chrony answers monitoring commands from unprivileged users over localhost
-(`chronyc -n tracking`). phc2sys has no query interface, so its latest
+(`chronyc -n tracking`). phc2sys has no query interface: its latest
 report is read from the journal, which needs the systemd-journal group.
 
 Offsets are in nanoseconds, and frequencies in parts per million:
 
 - system_offset_ns: the system clock's offset from what chrony follows, positive if ahead.
-- frequency_ppm: how fast (positive) or slow the system clock runs on its own,
+- frequency_ppm: how fast (positive) or slow the system clock runs uncorrected,
   as chrony has measured it. chrony corrects for it.
 - phc_offset_ns: phc2sys's latest offset between the PHC and the system clock.
 - phc_adjustment_ppm: the frequency adjustment phc2sys is applying to the PHC.
@@ -100,7 +100,7 @@ class Phc2sysReports:
     """
 
     def __init__(self, unit: str = PHC2SYS_UNIT, command: tuple[str, ...] | None = None):
-        # The last five lines first, as before, so there's a report to show straight away; then whatever follows.
+        # The last five lines first, as before, for a report to show straight away; then whatever follows.
         self._command = command or ("journalctl", "-f", "-u", unit, "-n", "5", "-o", "cat", "--no-pager")
         self._process: asyncio.subprocess.Process | None = None
         self.latest: dict[str, Any] | None = None
@@ -123,7 +123,7 @@ class Phc2sysReports:
             self._process = None
             return False
         spawn(self._read(self._process), "Following phc2sys's reports")
-        for _ in range(10):  # a moment for the first report, so the first reading isn't without one
+        for _ in range(10):  # a moment for the first report: the first reading has one
             if self.latest is not None or not self.running:
                 break
             await asyncio.sleep(0.05)

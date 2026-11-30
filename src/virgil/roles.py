@@ -86,9 +86,9 @@ def transition(old: TimingRequest | None, new: TimingRequest | None) -> list[Ste
         return steps + [_start(REKEY)]
 
     # The trim changes a leader's PHC rate in place, with nothing restarted.
-    # A follower's rate belongs to phc2sys, so its trim only matters at the next sync.
+    # A follower's rate belongs to phc2sys. Its trim only matters at the next sync.
     retrim = old.trim_ppb != new.trim_ppb and new.role is Role.LEADER
-    # Probing only happens during a setup from scratch, so a change to it only needs the plan rewritten.
+    # Probing only happens during a setup from scratch: a change to it only needs the plan rewritten.
     # Starting or stopping ptp4l touches nothing else: the PHC it serves carries on regardless.
     if replace(old, trim_ppb=new.trim_ppb, probe_timestamps=new.probe_timestamps, serve_ptpv2=new.serve_ptpv2) == new:
         steps += [_start(TRIM)] if retrim else []
@@ -97,7 +97,7 @@ def transition(old: TimingRequest | None, new: TimingRequest | None) -> list[Ste
         return steps
 
     if new.role is Role.LEADER:
-        # The PHC keeps the rate phc2sys last gave it, so stopping phc2sys
+        # The PHC keeps the rate phc2sys last gave it, and stopping phc2sys
         # doesn't move it. A new trim only takes over once phc2sys has stopped.
         steps.append(_stop(PHC2SYS))
         if retrim:
@@ -110,7 +110,7 @@ def transition(old: TimingRequest | None, new: TimingRequest | None) -> list[Ste
         elif _changed(old, new, PHC2SYS_TUNING):
             steps.append(_restart(PHC2SYS, block=False))
 
-    # ptp4l is never restarted by a role change, only by a change to its own settings.
+    # ptp4l is only restarted by a change to its settings, never by a role change.
     if not new.serve_ptpv2:
         steps += [_stop(PTP4L), _start(HWSTAMP)]
     else:
@@ -127,7 +127,7 @@ class Systemd:
             result = self._run(["systemctl", *args], capture_output=True, text=True)
         except FileNotFoundError as error:
             # Reported like any other failure to control a unit, not as a missing file with no explanation.
-            raise ServiceError("systemctl isn't installed, so Virgil's services can't be controlled here") from error
+            raise ServiceError("systemctl isn't installed. Virgil's services can't be controlled here.") from error
         if result.returncode != 0:
             detail = (result.stderr or "").strip()
             raise ServiceError(f"systemctl {' '.join(args)} failed" + (f": {detail}" if detail else ""))

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install Virgil without the network, from this bundle: its package, and the Debian packages it needs that this
-# machine doesn't already have. Packages already installed are left alone, so nothing is ever downgraded.
+# machine doesn't already have. Packages already installed are left alone, and nothing is downgraded.
 #
 #   sudo ./install.sh
 
@@ -30,6 +30,6 @@ for deb in debs/*.deb; do
 done
 if [[ ${#needed[@]} -eq 1 ]]; then noun=package; else noun=packages; fi
 echo "Installing Virgil, and ${#needed[@]} Debian $noun this machine doesn't have yet"
-# Every package needed is given to apt as a file, so it has nothing to fetch. (apt's --no-download would make that
+# Every package needed is given to apt as a file: it has nothing to fetch. (apt's --no-download would make that
 # explicit, but it refuses packages given as files altogether.)
 apt-get install -y --no-install-recommends "${needed[@]}" "./${virgil[0]}"

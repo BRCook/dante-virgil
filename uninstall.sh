@@ -55,7 +55,7 @@ if [[ -e /etc/dhcpcd.conf ]] && grep -q '^# Begin: set by Virgil$' /etc/dhcpcd.c
 fi
 
 if [[ -e "$APPARMOR_LOCAL" ]]; then
-    echo "Removing Virgil's AppArmor rule"
+    echo "Removing Virgil's AppArmor rules"
     sed -i -e '\|^# Added by Virgil$|d' -e '\|^/run/dante-virgil-generated/chrony\.conf r,$|d' -e '\|^/run/dante-virgil-generated/chrony\.keys r,$|d' "$APPARMOR_LOCAL"
     if [[ -d /sys/kernel/security/apparmor ]] && command -v apparmor_parser >/dev/null; then
         apparmor_parser -r "$APPARMOR_PROFILE"

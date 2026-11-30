@@ -65,7 +65,7 @@ log = logging.getLogger("virgild")
 
 WEB_DIR = Path(__file__).parent / "web"
 STATIC_FILES = {"style.css", "app.js", "graphs.js", "replay.js"}
-# The page may only load its own files, and nothing may frame it.
+# The page may only load files from Virgil, and nothing may frame it.
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
@@ -100,12 +100,12 @@ HEARTBEAT_TIMEOUT = 0.8
 ELECTION_INTERVAL = 0.5
 NETWORK_CHECK_INTERVAL = 2.0
 # How long the election waits for the management interface to get an address
-# before going ahead anyway, so a console still gets a clock without a network.
+# before going ahead anyway: a console still gets a clock without a network.
 NETWORK_WAIT = 60.0
 # How long the answer to "should this Virgil serve PTPv1?" must hold before it switches.
 PTPV1_SETTLE = 15.0
 # How long a self-assigned 169.254.x.x address has to be the only one before
-# it counts, so DHCP has time to finish on networks that have it.
+# it counts, giving DHCP time to finish on networks that have it.
 LINK_LOCAL_GRACE = 30.0
 # Exiting with this has systemd start virgild again (as any exit does: Restart=always).
 RESTART_EXIT = 75
@@ -119,7 +119,7 @@ DANTE_AUDIO_DSCP = 46
 MEMBERSHIP_PATH = "/api/v1/membership"
 # Where virgild keeps each member's last proven address and port (see Daemon.group_targets).
 CONTACTS_PATH = Path("/var/lib/dante-virgil/contacts.json")
-# How many distinct adverts are kept for each Virgil ID, so a forged one can't push the genuine one out.
+# How many distinct adverts are kept for each Virgil ID (see group_targets).
 ADVERTS_PER_ID = 3
 # How many other Virgils' mDNS adverts are remembered: far more than any network of Clock Boxes has.
 MAX_ADVERTS = 64
@@ -175,7 +175,7 @@ class Daemon:
     discovery: discovery.Discovery | None = field(default=None, init=False)
     timing: TimingManager | None = field(default=None, init=False)
     web: WebApi | None = field(default=None, init=False)
-    # Set to have virgild shut down cleanly and exit with RESTART_EXIT, so systemd starts it again.
+    # Set to have virgild shut down cleanly and exit with RESTART_EXIT, for systemd to start it again.
     restart: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     # The management interface's addresses and networks, as last seen.
     addresses: tuple[str, ...] = field(default=(), init=False)
@@ -191,7 +191,7 @@ class Daemon:
     # When the management interface's only addresses became link-local ones.
     link_local_since: float | None = field(default=None, init=False)
     # The PTP interface addresses netaudio's daemon was started for, or None if it's
-    # stopped. It starts unknown, so the first check always starts or stops it.
+    # stopped. It starts unknown: the first check always starts or stops it.
     netaudio_for: tuple[str, ...] | None = field(default=("unknown",), init=False)
     systemd: roles.Systemd | None = field(default=None, init=False)
     clock: dict | None = field(default=None, init=False)
@@ -237,7 +237,7 @@ class Daemon:
     slots_lost: str | None = field(default=None, init=False)
     _slots_checked_at: float = field(default_factory=time.time, init=False)
     _graphed: dict = field(default_factory=lambda: {"clock": None, "polls": None}, init=False)
-    # Members' graphs, fetched for the page: (member ID, window) to (when, series). And this Virgil's own, thinned
+    # Members' graphs, fetched for the page: (member ID, window) to (when, series). And this Virgil's, thinned
     # for a window: window to (when, series). Both are kept for about a second (see _fresh).
     _member_graphs: dict = field(default_factory=dict, init=False)
     _own_graphs: dict = field(default_factory=dict, init=False)
@@ -254,7 +254,7 @@ class Daemon:
     contacts_path: Path = field(default=CONTACTS_PATH, init=False)
     contacts: dict[str, tuple[str, int]] = field(default_factory=dict, init=False)
     advert_history: dict[str, list] = field(default_factory=dict, init=False)
-    # The interfaces whose DHCP lease names were last set, so they're only set again on a change.
+    # The interfaces whose DHCP lease names were last set. They're only set again on a change.
     dhcp_names_for: tuple | None = field(default=None, init=False)
     # What auto-trim last did, for status.
     last_trim: dict | None = field(default=None, init=False)
@@ -286,7 +286,7 @@ class Daemon:
             log.info("observe_only is set: roles are left to virgilctl")
             return
         if self.config.ptp_interface is None:
-            log.warning("No PTP interface is set, so the election is only being observed")
+            log.warning("No PTP interface is set. The election is only being observed.")
             return
         self.timing = manager or TimingManager(self.build_request, self.on_applied)
         applied = self.timing.applied
@@ -326,19 +326,17 @@ class Daemon:
         networks = list(self.networks)
         if target.role is Role.LEADER:
             if not networks:
-                log.warning("The management interface has no network, so no follower can sync to this Virgil")
+                log.warning("The management interface is not connected. No follower can sync to this Virgil.")
             return TimingRequest(Role.LEADER, config.ptp_interface, None, tuple(networks),
                                  config.trim_ppb, config.nic_profile is not None,
                                  ntp_hwtimestamp=self.ntp_hwtimestamp_interface(),
                                  probe_timestamps=config.probe_timestamps, serve_ptpv2=self.wants_ptpv2(),
                                  tuning=Tuning(phc2sys_kp=config.phc2sys_kp, phc2sys_ki=config.phc2sys_ki,
                                              filter=config.chrony_filter), **self.ntp_keys())
-        # chrony follows this address, and NTP isn't authenticated, so it must be one the leader has proven is
-        # its own: where its heartbeats come from (see verified_address). An address from an mDNS advert won't
-        # do: anyone on the management network could advertise the leader's Virgil ID with their own address,
-        # and this Virgil's clock (and its Dante devices') would have followed them. A follower has always
-        # heard its leader's heartbeat, so this is only ever missing for a moment after virgild starts, and
-        # the timing manager tries again every second until it's there.
+        # chrony follows this address. It must be one the leader has proven: where its heartbeats come from (see
+        # verified_address), not an mDNS advert, which anyone on the management network could forge. A follower
+        # has always heard its leader's heartbeat; the address is only missing for a moment after virgild starts,
+        # and the timing manager tries again every second.
         leader = self.verified_address(target.leader_id) if target.leader_id else None
         if leader is None:
             return None
@@ -545,7 +543,7 @@ class Daemon:
         self.config.features = sorted(set(self.config.features) | set(ready))
         self.config.features_changed = shared.next_stamp(self.config.features_changed, time.time())
         self.save()
-        self.events.group("settings", f"This Virgil {shared.describe('features', ready)}, since every member "
+        self.events.group("settings", f"This Virgil {shared.describe('features', ready)}: every member "
                                       "now supports it")
         self.features_changed(ready)
         return ready
@@ -556,14 +554,14 @@ class Daemon:
             self.ntp_key_changed()
 
     def rotate_ntp_key(self, why: str) -> None:
-        """A new NTP key for the group, keeping the old one as its previous, so the leader accepts both while
+        """A new NTP key for the group, keeping the old one as its previous. The leader accepts both while
         followers move over. It spreads like any shared setting (see virgil.shared)."""
         if "ntp_auth" not in self.config.features or self.config.ntp_key is None:
             return
         self.config.ntp_key = ntpauth.new_key(self.config.ntp_key)
         self.config.ntp_key_changed = shared.next_stamp(self.config.ntp_key_changed, time.time())
         self.save()
-        self.events.group("settings", f"This Virgil changed the group's NTP key, {why}")
+        self.events.group("settings", f"This Virgil changed the group's NTP key {why}")
         self.ntp_key_changed()
 
     def ntp_key_changed(self) -> None:
@@ -631,8 +629,8 @@ class Daemon:
         return address
 
     def pings_to(self, virgil_id: str) -> bool:
-        """Whether this Virgil pings that member. A round trip is the same from either end, so only one of each pair
-        pings (the one whose ID sorts first); every page merges the group's graphs, so both still show it."""
+        """Whether this Virgil pings that member. Only one of each pair pings (the one whose ID sorts first), since a
+        round trip is the same from either end. Every page merges the group's graphs and shows it either way."""
         return self.config.id < virgil_id
 
     def ping_targets(self) -> set[str]:
@@ -645,7 +643,7 @@ class Daemon:
         return targets
 
     def sample_graphs(self, now: float) -> None:
-        """One second's worth of this Virgil's own figures. Members graph their own, and the page merges them."""
+        """One second's worth of this Virgil's figures. Each member graphs its own, and the page merges them."""
         name, state, clock = self.config.name, self.election.state, self.clock or {}
         add = self.graphs.add
         # Each reading is recorded once, when it's new, rather than repeated every second as a step.
@@ -682,7 +680,7 @@ class Daemon:
         return f"{device_name} ({self.config.name})", f"{self.config.name}/{device_name}"
 
     def on_latency_history(self, device, points) -> None:
-        """netaudio's own latency history for a console, at its own resolution and times."""
+        """netaudio's latency history for a Dante device, at netaudio's resolution and times."""
         label, key = self._console_label(device.name)
         self._has_history[key] = True
         for t, worst, average in points:  # already placed on the wall clock (see consoles.latency_history)
@@ -735,7 +733,7 @@ class Daemon:
 
         Thinning goes through every reading kept (tens of thousands, with the pings), and every open page asks
         every two seconds, here and, through each member, on every other Virgil. The readings only change once a
-        second or so, so pages asking within the same second share one pass.
+        second or so: pages asking within the same second share one pass.
         """
         series = self._fresh(self._own_graphs, window)
         if series is None:
@@ -761,11 +759,8 @@ class Daemon:
     async def group_session(self) -> aiohttp.ClientSession:
         """The one HTTPS session for everything this Virgil asks of its members.
 
-        Every request to a member used to build its own TLS setup, open its own connection, and go through a
-        whole TLS handshake (certificates both ways, across the radio link) for a single question; with a page
-        open, that was every two seconds, for each member. Heartbeats already kept a session of their own. Now
-        everything shares one, so requests ride on the connection the heartbeats keep open, and a handshake only
-        happens when a connection is first made.
+        Requests ride on the connection the heartbeats keep open. A TLS handshake (certificates both ways, across
+        the radio link) only happens when a connection is first made.
 
         It's made again when the members' certificates change (it trusts exactly those), and whenever it's asked
         for from a different event loop than it was made on (which only the tests do).
@@ -865,9 +860,9 @@ class Daemon:
             name = reply.get("archive") if isinstance(reply, dict) else None
             if not name:
                 continue
-            # The name comes from the member, and becomes a file here, so it must be a plain archive name: the
-            # same pattern this Virgil's own archives are held to. Unchecked, a name such as
-            # "../../../etc/dante-virgil/virgil.toml" wrote the member's data over this Virgil's own files.
+            # The name comes from the member and becomes a file here. It must be a plain archive name, held to the
+            # same pattern as this Virgil's archives; "../../../etc/dante-virgil/virgil.toml" would otherwise
+            # write the member's data over this Virgil's files.
             if not isinstance(name, str) or not ARCHIVE.fullmatch(name):
                 log.warning("Ignored a log from %s: %r isn't an archive's name", self.name_of(virgil_id), name)
                 continue
@@ -889,7 +884,7 @@ class Daemon:
 
             from virgil import summary
 
-            # The group's summary, from each Virgil's own: at the top of the bundle, and beside it.
+            # The group's summary, from each Virgil's: at the top of the bundle, and beside it.
             summaries = [s for s in map(summary_of, archives) if s]
             group = {"virgils": summaries}
             files = {"summary.json": json.dumps(group, indent=1).encode(),
@@ -923,7 +918,7 @@ class Daemon:
         return {"mac": mac, "native_ptpv2": current.native_ptpv2, "aes67": current.aes67}
 
     def local_device_settings(self) -> dict:
-        """The enforce settings of this Virgil's own consoles, for heartbeats."""
+        """The enforce settings of this Virgil's Dante devices, for heartbeats."""
         settings = {}
         for device in list(self.consoles.devices.values())[:16] if self.consoles else []:
             if device.mac:
@@ -950,7 +945,7 @@ class Daemon:
     # Setting the group's time: on the leader, its system clock and PHC; then every follower resynchronises.
 
     async def set_group_time(self, delta: float, systemd: roles.Systemd | None = None) -> dict:
-        """Move the group's clock by delta seconds. Every console re-locks, so audio stops for a few seconds."""
+        """Move the group's clock by delta seconds. Every Dante device re-locks, and audio stops for a few seconds."""
         if self.timing is None:
             raise RuntimeError("virgild doesn't manage the timing services here (observe_only is set)")
         if self.election.state is not State.LEADER:
@@ -992,7 +987,7 @@ class Daemon:
             raise web.HTTPForbidden()
         if self.timing is None:
             return web.json_response({"error": "not managing timing"}, status=409)
-        self.events.group("time", f"{self.name_of(sender)} set the group's time, so this Virgil resynchronised")
+        self.events.group("time", f"{self.name_of(sender)} set the group's time. This Virgil resynchronised.")
         self.timing.resync()
         return web.json_response({"resynchronising": True})
 
@@ -1026,7 +1021,7 @@ class Daemon:
                                     bool((self.clock or {}).get("synchronised")))
 
     def shared_setting_changed_here(self, name: str, value, how: str, describe_as: str | None = None) -> None:
-        """A shared setting changed on this Virgil: stamp it, so it spreads, and record it. Only once its clock has
+        """A shared setting changed on this Virgil: stamp it for the group, and record it. Only once its clock has
         settled (see clock_settled): callers check first."""
         stamp = f"{name}_changed"
         setattr(self.config, stamp, shared.next_stamp(getattr(self.config, stamp), time.time()))
@@ -1059,7 +1054,7 @@ class Daemon:
             if virgil_id not in self.config.group.members:
                 del self.peers[virgil_id]  # a removed leader is lost at once, and the rest re-elect
         if self.config.id not in self.config.group.members:
-            log.warning("This Virgil was removed from the group, so it's leaving it")
+            log.warning("This Virgil was removed from the group. Leaving.")
             self.events.group("removed", "This Virgil was removed from the group, and carries on alone")
             self._leave_locally()
 
@@ -1106,7 +1101,7 @@ class Daemon:
         membership.remove(updated, virgil_id, stamp, by=self.config.id)
         told = await self.push_members([virgil_id], updated)  # so it leaves, if it can be reached
         self._member_list_changed(membership.merge(group, updated.members, updated.removed), "this Virgil")
-        self.rotate_ntp_key(f"since {name}, which knows the old one, was removed")
+        self.rotate_ntp_key(f"after {name} was removed")
         others = await self.push_members()
         log.info("Removed %s from the group (%s told it; %s told)", name, "it was" if told else "nobody",
                  ", ".join(others) or "no other member")
@@ -1119,8 +1114,8 @@ class Daemon:
             raise RuntimeError("this Virgil isn't in a group")
         updated = copy.deepcopy(group)
         # Leaving is always allowed, even before this Virgil's clock has settled (a Virgil with a broken clock is
-        # just the one that might want out), but then it's stamped just after the latest change this Virgil knows
-        # of, rather than by its own clock, so it can't claim to be from the future either.
+        # just the one that might want out). Unsettled, it's stamped just after the latest change this Virgil knows
+        # of, not by its clock.
         joined = group.members[self.config.id].changed if self.config.id in group.members else 0.0
         if self.clock_settled():
             stamp = shared.next_stamp(joined, time.time())
@@ -1161,7 +1156,7 @@ class Daemon:
     async def check_still_member(self) -> None:
         """Hearing no member for a while: ask them, on their public ports, whether this Virgil was removed.
 
-        Each answer comes over TLS checked against that member's pinned certificate, so nobody else can fake it.
+        Each answer comes over TLS, checked against that member's pinned certificate.
         """
         group = self.config.group
         if group is None or not self.member_ids():
@@ -1289,16 +1284,15 @@ class Daemon:
         return web.json_response({"deleted": True})
 
     async def group_graphs(self, request: web.Request) -> web.Response:
-        """This Virgil's own graphs, for a member's page."""
+        """This Virgil's graphs, for a member's page."""
         sender = self._member_for_certificate(request)
         if sender is None or sender == self.config.id:
             raise web.HTTPForbidden()
         return web.json_response({"series": self.own_series(self._window(request))})
 
     async def _member_series(self, virgil_id: str, window: float) -> list:
-        """A member's own graphs, at most a second or so old. Members that don't answer are left out."""
-        # Kept per window, not one window per member: two pages showing different stretches used to throw each
-        # other's away, so every request from either fetched the member's graphs again.
+        """A member's graphs, at most a second or so old. Members that don't answer are left out."""
+        # Kept per window: two pages showing different stretches each keep theirs.
         cached = self._fresh(self._member_graphs, (virgil_id, window), keep=1.5)
         if cached is not None:
             return cached
@@ -1369,13 +1363,13 @@ class Daemon:
         if self.config.ptp_interface is None or self.ptp_watcher is None:
             return False, "there's no PTP interface to serve on"
         if not self.ptp_addresses:
-            return False, f"{self.config.ptp_interface} has no IPv4 address"
+            return False, f"{self.config.ptp_interface} has no IP address"
         if mode == "only":
             if self.ptp_mac() is None:
                 return False, f"couldn't read {self.config.ptp_interface}'s MAC address"
             return True, "PTPv1 only, instead of PTPv2"
         if not self.serving_ptpv2(now) or mac_of_identity(self.ptp.own_identity) is None:
-            return False, "this Virgil isn't serving PTPv2, so there's no clock to serve"
+            return False, "this Virgil isn't serving PTPv2"
         if mode == "always":
             return True, "always on in this Virgil's settings"
         if now - self.ptp_watch_started < 20.0:
@@ -1448,8 +1442,8 @@ class Daemon:
                                    self.timestamping_path)
         self._brief.clear()  # what's believed about the slots has just changed
         server.set_hardware_tx(False)
-        self.slots_lost = (f"{interface} lost a transmit timestamp while ptp4l and PTPv1 shared it ({reason}), "
-                           "so PTPv1 now takes its transmit timestamps from the kernel")
+        self.slots_lost = (f"{interface} lost a transmit timestamp while PTPv1 and PTPv2 shared it ({reason}). "
+                           "PTPv1 will now use software transmit timestamps.")
         log.warning("%s", self.slots_lost)
 
     async def check_ptpv1(self, now: float | None = None, settle: float = PTPV1_SETTLE) -> None:
@@ -1465,7 +1459,7 @@ class Daemon:
         if wanted == serving:
             self.ptpv1_pending = None
             return
-        # Every switch makes devices choose their leader again, so a change has to hold first.
+        # Every switch makes devices choose their leader again. A change has to hold first.
         if self.ptpv1_pending is None or self.ptpv1_pending[0] != wanted:
             self.ptpv1_pending = (wanted, now)
         if now - self.ptpv1_pending[1] < settle:
@@ -1508,7 +1502,7 @@ class Daemon:
     async def switch_ptpv1_mode(self, only: bool, settle: float = 3.0, follow_wait: float = 10.0) -> None:
         """Swap between PTPv2 (with PTPv1 as the setting says) and PTPv1 only, without a gap.
 
-        Both serve the same PHC, so the time doesn't jump: the new protocol starts, the Dante devices move over
+        Both serve the same PHC and the time doesn't jump. The new protocol starts, the Dante devices move over
         to it, and only then does the old one stop. Nothing is set up from scratch.
         """
         if only:
@@ -1576,7 +1570,7 @@ class Daemon:
         if client is None:
             netaudio = Path(sys.prefix) / "bin" / "netaudio"
             if not netaudio.exists():
-                log.info("netaudio isn't installed, so Dante devices aren't being monitored")
+                log.info("netaudio isn't installed. Dante devices cannot be monitored.")
                 return
             self.systemd = systemd or roles.Systemd()
         local = lambda: {a: d.follows_this_virgil for a, d in self.ptp.devices.items()}  # noqa: E731
@@ -1594,7 +1588,7 @@ class Daemon:
                 return {d.server_name for d in self.consoles.devices.values()} if self.consoles else set()
 
             def console_healthy(server_name: str) -> bool:
-                """The console's own word: following this Virgil, with its servo synchronised."""
+                """What the Dante device itself reports: following this Virgil, with its servo synchronised."""
                 for device in self.consoles.devices.values() if self.consoles else []:
                     if device.server_name == server_name:
                         return bool(device.follows_this_virgil) and device.servo in (None, "synchronized") \
@@ -1613,13 +1607,13 @@ class Daemon:
         """Follow the PTP interface's addresses, and keep netaudio's daemon on the right interface.
 
         netaudio needs an address. It runs on the PTP interface, where the
-        consoles are, whenever that has one; otherwise on the management
-        interface, so its UI still works for looking around the network.
+        Dante devices are, whenever that has one; otherwise on the management
+        interface, where its UI still works for looking around the network.
         """
         interface = self.config.ptp_interface
         if interface is None:
             return
-        # Dante devices may well be link-local, so every address counts here.
+        # Dante devices may well be link-local. Every address counts here.
         self.ptp_addresses = tuple(ipv4_addresses(interface, link_local=True))
         if self.systemd is None:
             return
@@ -1636,22 +1630,22 @@ class Daemon:
         # systemctl waits for the unit to stop, which can take as long as systemd allows a stuck service (90
         # seconds). Run here, on the event loop, that held up everything virgild does: no heartbeats went out
         # (members count a leader as lost after 30 seconds without them), and PTPv1's Syncs stopped. So it runs
-        # in a thread, as the timing manager's own systemctl calls do, and only this check waits for it.
+        # in a thread, as the timing manager's systemctl calls do, and only this check waits for it.
         try:
             if wanted is None:
-                log.info("Neither %s nor the management interface has an IPv4 address, so netaudio's daemon is "
-                         "stopped until one does", interface)
+                log.info("Neither %s nor the management interface has an IP address. netaudio is stopped until at "
+                         "least one interface has an address.", interface)
                 await asyncio.to_thread(self.systemd.stop, NETAUDIO_UNIT)
             else:
                 NETAUDIO_ENV.write_text(f"NETAUDIO_INTERFACE={wanted[0]}\n")
                 await asyncio.to_thread(self.systemd.restart, NETAUDIO_UNIT)
                 if wanted[0] == interface:
-                    log.info("Started netaudio's daemon on %s", interface)
+                    log.info("Started netaudio on %s", interface)
                 else:
-                    log.info("%s has no IPv4 address, so netaudio's daemon is on %s until it does",
+                    log.info("%s has no IP address. netaudio is on %s until it does.",
                              interface, wanted[0])
         except (OSError, roles.ServiceError) as error:
-            log.warning("Couldn't control netaudio's daemon: %s", error)
+            log.warning("Couldn't control netaudio: %s", error)
             return
         self.netaudio_for = wanted
 
@@ -1682,7 +1676,7 @@ class Daemon:
         while True:
             await asyncio.sleep(POLL_INTERVAL)
             if self.consoles is not None and not self.netaudio_running:
-                # Stopped on purpose, so there's nothing to poll or warn about.
+                # Stopped on purpose: nothing to poll or warn about.
                 self.consoles.devices.clear()
                 self.consoles.reachable = None
                 continue
@@ -1713,13 +1707,13 @@ class Daemon:
         warnings = self.ptp.leaks(members, explained)
         interface = self.config.ptp_interface
         if interface and self.ptp_timestamping(now) is Timestamping.SOFTWARE:
-            # Lasting, not just when it's chosen: heartbeats carry it, so every page in the group shows it.
-            warnings.append(f"{interface} only has software timestamping, which isn't stable enough for live use. "
-                            "Use a NIC with hardware timestamping")
+            # Lasting, not just when it's chosen. Heartbeats carry it to every page in the group.
+            warnings.append(f"{interface} only supports software timestamping, which is not stable enough for "
+                            "production use")
         if interface and self.ptp_watcher is not None and self._ptp_link_up():
             if not self.ptp_addresses:
-                warnings.append(f"{interface} has no IPv4 address, so ptp4l can't send PTP to the Dante devices. "
-                                "Check DHCP on the Dante devices' network")
+                warnings.append(f"{interface} has no IP address: ptp4l can't send PTP to the Dante devices. "
+                                "Check DHCP on the Dante network.")
             else:
                 quiet = now - (self.ptp.last_heard if self.ptp.last_heard is not None else self.ptp_watch_started)
                 if quiet >= PTP_QUIET_AFTER:
@@ -1728,8 +1722,8 @@ class Daemon:
             warnings.append(self.slots_lost)
         server = self.ptpv1_server
         if server is not None and server.running and server.timestamps() == {"send": "software", "receive": "software"}:
-            warnings.append(f"PTPv1 on {interface} is using software timestamps only, so Dante devices following "
-                            "it will be noticeably less steady")
+            warnings.append(f"PTPv1 on {interface} is using software timestamps. Dante devices following it will "
+                            "be less steady.")
         return [w[:200] for w in warnings]
 
     def _ptp_link_up(self) -> bool | None:
@@ -1813,8 +1807,8 @@ class Daemon:
         """Addresses to try for a member: the proven one first (see verified_address), then any advertised.
 
         Advertised addresses are still worth trying, since that's how members find each other to begin with,
-        and whatever answers there still has to present the member's certificate. But they never come before
-        an address the member has proven, so a forged advert can't draw this Virgil's requests away from it.
+        and whatever answers there still has to present the member's certificate. They come after any address
+        the member has proven.
         """
         addresses = []
         learned = self.learned.get(virgil_id)
@@ -1828,10 +1822,9 @@ class Daemon:
 
     def group_targets(self, virgil_id: str) -> list[tuple[str, int]]:
         """Where to reach a member's group port, in order: where it last answered over mutual TLS (kept across
-        restarts, so finding each other after a power cut doesn't rest on adverts alone); then the address it's
-        proven (where its heartbeats come from), with each port it might use; then each of the last few distinct
-        adverts. Whatever answers still has to present the member's certificate, so a forged advert can only
-        delay, never impersonate, and can't push a genuine advert out either."""
+        restarts); then the address it's proven (where its heartbeats come from), with each port it might use;
+        then each of the last few distinct adverts. Whatever answers still has to present the member's
+        certificate. A forged advert can delay this, but can't impersonate a member or push a genuine advert out."""
         targets: list[tuple[str, int]] = []
 
         def add(address: str, port: int) -> None:
@@ -1996,7 +1989,7 @@ class Daemon:
         if new is None:
             return
         old = self.config.trim_ppb
-        log.info("Auto-trim: Dante devices average %+.3f ppm, so the trim goes from %+.3f to %+.3f ppm",
+        log.info("Auto-trim: the Dante devices average %+.3f ppm. The trim goes from %+.3f to %+.3f ppm.",
                  average / 1000, old / 1000, new / 1000)
         self.config.trim_ppb = new
         try:
@@ -2130,10 +2123,10 @@ class Daemon:
     def mdns_host(self) -> str:
         """The host name in this Virgil's mDNS advert.
 
-        It isn't the machine's hostname: netaudio's daemon publishes that on the
-        PTP interface, and a lookup would then return the PTP interface's
-        address as well as the management interface's. Nothing else publishes
-        this name, so it only ever resolves to the management interface.
+        It isn't the machine's hostname: netaudio publishes that on the PTP
+        interface, and a lookup would then return the PTP interface's address
+        as well as the management interface's. Nothing else publishes this
+        name, and it only resolves to the management interface.
         """
         return f"virgil-{self.config.id[:12]}"
 
@@ -2169,9 +2162,9 @@ class Daemon:
                 await self.discovery.start(list(addresses), f"Virgil on {self.config.name}",
                                            self.mdns_host, self.public_port, self.advert_properties())
             elif interface:
-                log.warning("%s has no IPv4 address yet, so other Virgils can't be found", interface)
+                log.warning("%s has no IP address yet. Other Virgils can't be found.", interface)
             else:
-                log.warning("No management interface is set, so other Virgils can't be found")
+                log.warning("No management interface is set. Other Virgils can't be found.")
         if networks_changed and self.timing is not None:
             self.timing.poke()
 
@@ -2232,7 +2225,7 @@ class Daemon:
                 # This Virgil's management and PTP addresses, as the page shows them on its card.
                 "addresses": list(self.addresses),
                 "ptp_address": self.ptp_addresses[0] if self.ptp_addresses else None,
-                # This Virgil's clock, so the page can judge Virgil's timestamps by it rather than by its own device's.
+                # This Virgil's clock. The page judges Virgil's timestamps by it, not by the viewer's clock.
                 "now": time.time(),
                 "name": self.config.name,
                 "addresses": list(self.addresses),
@@ -2321,9 +2314,9 @@ class Daemon:
             # The newcomer is stamped by this Virgil's clock, and takes on its settings (see virgil.shared).
             return web.json_response({"error": shared.UNSETTLED}, status=409)
         async with self.lock:
-            # Invites are made by virgilctl, so read the latest config first.
+            # Invites are made by virgilctl: read the latest config first.
             self.reload_if_changed()
-            # Work on a copy, so a refused request changes nothing.
+            # Work on a copy. A refused request changes nothing.
             updated = copy.deepcopy(self.config)
             try:
                 reply = handle_join(updated, body, time.time())
@@ -2404,8 +2397,8 @@ class Daemon:
     async def bind_netaudio_ui(self) -> None:
         """Listen for netaudio's UI on the management addresses and loopback only, following them as they change.
 
-        Loopback stays so an SSH tunnel still works; the PTP interface never
-        gets it, since the consoles' network has no business with it.
+        Loopback stays for SSH tunnels. The PTP interface never gets it: the
+        Dante network has no business with it.
         """
         if self.netaudio_ui is None:
             return
@@ -2425,8 +2418,8 @@ class Daemon:
     def request_restart(self, delay: float = 1.0) -> None:
         """Restart virgild shortly, once the current reply has gone out.
 
-        virgild can't restart its own unit through polkit, on purpose, so it
-        exits instead, and systemd's Restart=always starts it again.
+        polkit deliberately doesn't let virgild restart its unit. It exits
+        instead, and systemd's Restart=always starts it again.
         Restarting never disturbs the timing services.
         """
         asyncio.get_running_loop().call_later(delay, self.restart.set)
@@ -2491,7 +2484,7 @@ class Daemon:
     async def request_lead(self) -> tuple[int, dict]:
         """Ask the current leader to hand leadership over to this Virgil."""
         if self.timing is None:
-            return 409, {"error": "virgild is only observing, so it can't take the lead"}
+            return 409, {"error": "virgild is only observing: it can't take the lead"}
         state, leader = self.election.state, self.election.leader
         if state is State.LEADER:
             return 200, {"message": f"{self.config.name} is already leading"}
@@ -2547,7 +2540,7 @@ _GONE = object()
 
 def _merge(before: dict, ours: dict, theirs: dict) -> dict:
     """A three-way merge of config (as config.to_dict gives it): `theirs`, with everything `ours` changed since
-    `before` laid over it. Tables are merged setting by setting, so two changes to different members of the
+    `before` laid over it. Tables are merged setting by setting: two changes to different members of the
     group, or an invite made by virgilctl and a member added by virgild, both survive."""
     merged = dict(theirs)
     for key in before.keys() | ours.keys():

@@ -105,7 +105,7 @@ def prepare(
         "trim": list(trim.args) if (trim := trim_command(setup)) else None,
         "phc": setup.phc if setup.hardware else None,
         # Measuring the card's transmit timestamp slots, once ptp4l is stopped (see virgil.tsprobe).
-        # The profile's own hwstamp_ctl settings, without its "-i <interface>", which probe_slots adds.
+        # The profile's hwstamp_ctl settings, without its "-i <interface>", which probe_slots adds.
         "probe": {"interface": request.ptp_interface,
                   "hwstamp": list(setup.profile.hwstamp_ctl_args) if hwstamp else ["-t", "1", "-r", "1"]}
         if request.probe_timestamps and setup.hardware else None,
@@ -125,8 +125,8 @@ def prepare(
 
 
 def _write_keys(path: Path, keys: list[tuple[int, str]]) -> None:
-    """chrony's key file: root's, readable by chrony's own user (_chrony), which chronyd drops to after starting,
-    and rereads it as for chronyc rekey. Nobody else can read it, virgild and netaudio included."""
+    """chrony's key file: root's, readable by chrony's user (_chrony), which chronyd drops to after starting and
+    rereads the file as for chronyc rekey. Nobody else can read it, virgild and netaudio included."""
     if not keys:
         path.unlink(missing_ok=True)
         return
@@ -232,8 +232,8 @@ def hwstamp(generated: Path = GENERATED_DIR, run: Runner = _run) -> int:
 
 
 def rekey(run: Runner = _run) -> int:
-    """Have chronyd reread the key file prepare just wrote, with nothing restarted: a leader's new key, so it
-    accepts followers using either the new key or the one it replaced."""
+    """Have chronyd reread the key file prepare just wrote, with nothing restarted. A leader then accepts followers
+    using either its new key or the one it replaced."""
     return run(["/usr/bin/chronyc", "rekey"])
 
 
@@ -279,7 +279,7 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
     """Name each chosen interface's DHCP lease, and keep the PTP interface from becoming the default route.
 
     The real paths and command runner are looked up when called, not when
-    defined, so tests can redirect them all in one place.
+    defined, letting tests redirect them all in one place.
     """
     request_path = request_path or DHCP_NAMES_REQUEST
     interfaces_file = interfaces_file or INTERFACES_FILE
@@ -291,7 +291,7 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
     from virgil import dhcpnames as names_module
 
     if not interfaces_file.exists():
-        print("No /etc/network/interfaces (ifupdown isn't in use), so the leases aren't named")
+        print("No /etc/network/interfaces (ifupdown isn't in use). The leases aren't named.")
         return 0
     try:
         data = json.loads(read_small_file(request_path, 4096))
@@ -325,7 +325,7 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
     added = [a for a in adding if a not in configured and a in (wanted["ptp_interface"], wanted["mgmt_interface"])]
     for interface in added:
         new = names_module.add_stanza(new, interface)
-        print(f"Added a DHCP stanza for {interface}, so it comes up")
+        print(f"Added a DHCP stanza for {interface}")
     new, notes = names_module.apply(new, names)
     for note in notes:
         print(note)
@@ -345,7 +345,7 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
     if wanted["ptp_interface"] and wanted["ptp_interface"] != wanted["mgmt_interface"]:
         drop_ptp_default_route(wanted["ptp_interface"], run)
     for interface in added:
-        # Bring it up now. A down interface carries nothing yet, so there's nothing to interrupt.
+        # Bring it up now. A down interface carries nothing yet: there's nothing to interrupt.
         try:
             run(["ifup", interface], timeout=90)
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -362,7 +362,7 @@ def settime(request_path: Path | None = None, generated: Path = GENERATED_DIR, r
             set_clock=None, now=time.time) -> int:
     """Move the leader's clock by the requested correction: the system clock, the PHC with it, and the RTC.
 
-    The PHC is the PTP time every console follows, so this makes them re-lock. It's only
+    The PHC is the PTP time every Dante device follows, and this makes them re-lock. It's only
     ever asked for from the web UI, after a warning that says so.
     """
     import math

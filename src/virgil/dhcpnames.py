@@ -1,11 +1,11 @@
 """Per-interface DHCP host names, in ifupdown's /etc/network/interfaces.
 
-Each chosen interface asks the DHCP server for its own name, so a router's
+Each chosen interface asks the DHCP server for a name of its choosing: a router's
 lease list shows which is which: <hostname>-ptp and <hostname>-mgmt. ifupdown
 passes a stanza's `hostname` option to the DHCP client (dhcpcd here).
 
 Virgil only touches `iface <name> inet dhcp` stanzas, marks each line it adds
-with a comment so it can update or remove it later, and never touches a
+with a comment for updating or removing it later, and never touches a
 `hostname` line someone wrote themselves. The new name applies the next time
 the interface comes up: restarting an interface would drop its address, and
 on the PTP interface that would interrupt the console's clock.
@@ -60,7 +60,7 @@ def apply(text: str, names: dict[str, str]) -> tuple[str, list[str]]:
         while i < len(lines) and not _STANZA_START.match(lines[i]):
             body.append(lines[i])
             i += 1
-        # Drop Virgil's own lines from before.
+        # Drop Virgil's lines from before.
         kept: list[str] = []
         skip_next = False
         for option in body:
@@ -76,9 +76,9 @@ def apply(text: str, names: dict[str, str]) -> tuple[str, list[str]]:
         if name is not None and interface not in done:
             done.add(interface)
             if method != "dhcp":
-                notes.append(f"{interface} doesn't use DHCP, so it has no lease to name")
+                notes.append(f"{interface} doesn't use DHCP. It has no lease to name.")
             elif any(option.strip().startswith("hostname ") for option in kept):
-                notes.append(f"{interface} already has a hostname of its own; leaving it")
+                notes.append(f"{interface} already has a hostname. Leaving it unchanged.")
             else:
                 # Options go before any blank lines that end the stanza.
                 trailing = 0
@@ -90,7 +90,7 @@ def apply(text: str, names: dict[str, str]) -> tuple[str, list[str]]:
                 notes.append(f"{interface} will ask for the name {name}")
         out.extend(kept)
     for interface in names.keys() - done:
-        notes.append(f"{interface} isn't configured in this file, so its lease can't be named here")
+        notes.append(f"{interface} isn't configured in this file. Its lease can't be named here.")
     return "\n".join(out) + ("\n" if text.endswith("\n") else ""), notes
 
 
@@ -103,7 +103,7 @@ def apply_dhcpcd(text: str, ptp: str | None, mgmt: str | None) -> str:
     """Keep the PTP interface from becoming the default route, in dhcpcd.conf.
 
     It faces a console, not the rest of the world. Virgil's lines sit between
-    two marker comments at the end of the file, so they can be replaced or
+    two marker comments at the end of the file, where they can be replaced or
     removed without touching anything else.
     """
     lines = text.splitlines()
@@ -117,7 +117,7 @@ def apply_dhcpcd(text: str, ptp: str | None, mgmt: str | None) -> str:
         if lines:
             lines.append("")
         lines += [BLOCK_START,
-                  "# The PTP interface faces a console, so it mustn't become the default route.",
+                  "# The PTP interface must not become the default route.",
                   f"interface {ptp}",
                   "nogateway",
                   BLOCK_END]

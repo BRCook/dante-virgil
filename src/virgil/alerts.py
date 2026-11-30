@@ -1,8 +1,8 @@
 """Alerts: lost locks, mutes and audio problems on the local Dante devices.
 
 netaudio's daemon already detects these as "issues" (GET /issues). Virgil
-watches the open ones for its own local devices, so two Virgils never report
-the same console twice. A new one is logged as an error and shown on every
+watches the open ones for its local devices: two Virgils never report the
+same Dante device twice. A new one is logged as an error and shown on every
 Virgil's page; when it goes away, that's logged too, with how long it lasted.
 Every opening and closing is also kept in events.jsonl, which survives
 reboots, for reviewing a show afterwards.
@@ -129,7 +129,7 @@ class Alerts:
             data = await self._fetch()
         except aiohttp.ClientResponseError as error:
             if error.status == 404 and self.supported is not False:
-                log.info("This netaudio doesn't report issues (it needs 2.0.0 or later), so there are no alerts")
+                log.info("Alerts require netaudio 2.0.0 or later")
                 self.supported = False
             return
         except (aiohttp.ClientError, TimeoutError, OSError, ValueError):

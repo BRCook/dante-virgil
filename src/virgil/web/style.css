@@ -135,7 +135,7 @@ h1 { margin: 0; font-size: 1.9rem; line-height: 1.15; font-weight: 700; letter-s
 
 /* Graphs */
 .graph-windows button { padding: 0.3rem 0.7rem; }
-/* Fixed columns, so related charts line up in rows: three on a wide screen, two on a medium one, one on a phone. */
+/* Fixed columns, with related charts in rows: three on a wide screen, two on a medium one, one on a phone. */
 .graph-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem 2.75rem; margin-top: 0.75rem; }
 @media (min-width: 760px) { .graph-grid.cols-2, .graph-grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1200px) { .graph-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -147,7 +147,7 @@ h1 { margin: 0; font-size: 1.9rem; line-height: 1.15; font-weight: 700; letter-s
 .interface-choice { margin: 0.4rem 0 0.9rem; }
 .interface-choice label.field { align-items: flex-start; }
 .interface-choice select { width: min(100%, 34rem); }
-/* A fixed label width, so the values in both interfaces' tables line up with each other. */
+/* A fixed label width: the values in both interfaces' tables line up. */
 .interface-facts { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.15rem 1rem;
   margin: 0.45rem 0 0 0.15rem; font-size: 0.9rem; }
 .interface-facts .fact { display: contents; }
@@ -165,7 +165,7 @@ ul.members li { margin: 0.3rem 0; }
 .graph-card { margin: 0; }
 .graph-card.wide { grid-column: 1 / -1; }
 .graph-card.wide canvas.graph { height: 13rem; }
-/* Filled down each column, so a console's lines stay together. */
+/* Filled down each column, keeping a Dante device's lines together. */
 .graph-card.wide .legend { display: block; column-count: 2; column-gap: 2rem; }
 .graph-card.wide .legend li { break-inside: avoid; margin-bottom: 0.2rem; }
 .graph-card figcaption { font-weight: 600; margin-bottom: 0.3rem; }

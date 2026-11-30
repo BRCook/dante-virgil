@@ -1,7 +1,7 @@
 "use strict";
 // Replaying a saved log (see virgil.replay): the page shows a moment of the session through its usual sections, as
-// if it were live, with a timeline across the top to move through it. While replaying, the page's own refreshes
-// pause (app.js and graphs.js check `replaying`), and it treats you as logged out, so nothing can be changed.
+// if it were live, with a timeline across the top to move through it. While replaying, the page's live refreshes
+// pause (app.js and graphs.js check `replaying`), and it treats you as logged out: nothing can be changed.
 
 const REPLAY_SPEEDS = [1, 10, 60];
 const REPLAY_STALE = 10;  // seconds: a status reading older than this at the moment means a Virgil wasn't logging
@@ -138,7 +138,7 @@ function updateReplayTime() {
 }
 
 // Playing: each step covers a second of real time (speed seconds of the session), and the next is only asked for
-// once this one is shown, so the cursor and the graphs can't drift apart. A step that takes longer than a second
+// once this one is shown, keeping the cursor and the graphs together. A step that takes longer than a second
 // to arrive slows playback down, rather than leaving the graphs behind.
 function setPlaying(playing) {
   replaying.playing = playing;

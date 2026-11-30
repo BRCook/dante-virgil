@@ -409,7 +409,7 @@ def test_trim_set(config_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "fetch_status", lambda tls_dir: {**STATUS, "state": "leader"})
     assert cli.main(["--config", str(config_path), "trim", "+2.5"]) == 0
     assert config_file.load(config_path).trim_ppb == 2500
-    assert "its PHC changes to +2.500 ppm" in capsys.readouterr().out
+    assert "is leading" in capsys.readouterr().out
     monkeypatch.setattr(cli, "fetch_status", lambda tls_dir: {**STATUS, "state": "follower"})
     assert cli.main(["--config", str(config_path), "trim", "-1"]) == 0
     assert config_file.load(config_path).trim_ppb == -1000
@@ -509,7 +509,7 @@ def test_config_set_offers_a_missing_stanza(config_path, monkeypatch, capsys, tm
 
     monkeypatch.setattr(files_module, "atomic_write", lambda path, data, mode=0o640: written.append(json.loads(data)))
     assert _set(config_path, "mgmt_interface", "enp1s0", "--yes") == 0
-    assert "isn't set up in the OS" in capsys.readouterr().out
+    assert "is not set up in /etc/network/interfaces" in capsys.readouterr().out
     assert written[-1]["add"] == ["enp1s0"] and started == ["dante-virgil-dhcpnames.service"]
 
 
@@ -519,7 +519,7 @@ def test_status_notes_a_recovery_quietly(monkeypatch, capsys):
     monkeypatch.setattr(cli, "fetch_status", lambda tls_dir: status)
     assert cli.main(["status"]) == 0
     out = capsys.readouterr().out
-    assert "Recovering: WingRack: Clock synchronization lost (netaudio is still confirming it" in out
+    assert "Recovering: WingRack: Clock synchronization lost (the device reports that it's synchronised)" in out
     assert "ALERT" not in out
 
 
@@ -575,7 +575,7 @@ def test_events_include_the_groups(monkeypatch, capsys):
     monkeypatch.setattr(cli, "fetch_status", lambda tls_dir: {**STATUS, "alerts": None, "events": events})
     assert cli.main(["events"]) == 0
     out = capsys.readouterr().out
-    assert "JOINED      Virgil C joined the group" in out and "netaudio isn't running" in out
+    assert "JOINED      Virgil C joined the group" in out and "which isn't running on this Virgil" in out
 
 
 def test_changing_a_shared_setting_stamps_it(config_path):

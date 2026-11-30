@@ -83,7 +83,7 @@ class Config:
     trim_ppb: int = 0
     # True to have virgild only watch the election, leaving roles to virgilctl.
     observe_only: bool = False
-    # While leading, nudge the trim toward the consoles' own rate.
+    # While leading, nudge the trim toward the Dante devices' rate.
     auto_trim: bool = True
     # When auto_trim was last changed: shared across the group, the latest change winning (see virgil.shared).
     auto_trim_changed: float = 0.0
@@ -101,7 +101,7 @@ class Config:
     phc2sys_kp: float = 0.03
     phc2sys_ki: float = 0.0005
     # How many measurements chrony, on a follower, merges into each sample, by their median (1: none; 8 by default). Chrony keeps
-    # at most 64 samples, so merging makes its history longer and cleaner, and its corrections smaller and smoother,
+    # at most 64 samples: merging makes its history longer and cleaner, and its corrections smaller and smoother,
     # at the cost of following real changes (such as the leader's crystal drifting) more slowly.
     chrony_filter: int = 8
     # The web UI's password, as a scrypt hash. None means the web UI is read-only.
@@ -130,7 +130,7 @@ def _expect(data: dict[str, Any], key: str, kind: type | tuple[type, ...], optio
             return None
         raise ConfigError(f"missing setting: {key}")
     value = data[key]
-    # bool is a subclass of int, so don't let true/false pass as a number.
+    # bool is a subclass of int: don't let true/false pass as a number.
     if isinstance(value, bool) and bool not in (kind if isinstance(kind, tuple) else (kind,)):
         raise ConfigError(f"{key} must be {getattr(kind, '__name__', kind)}, not a boolean")
     if not isinstance(value, kind):
@@ -201,7 +201,7 @@ def from_dict(data: dict[str, Any]) -> Config:
 
 
 def to_dict(config: Config) -> dict[str, Any]:
-    # TOML has no null, so unset settings are left out.
+    # TOML has no null. Unset settings are left out.
     data: dict[str, Any] = {"id": config.id, "name": config.name}
     for key in ("ptp_interface", "nic_profile", "mgmt_interface", "web_password"):
         value = getattr(config, key)
@@ -308,5 +308,5 @@ def load(path: Path = DEFAULT_PATH) -> Config:
 
 
 def save(config: Config, path: Path = DEFAULT_PATH) -> None:
-    """Write the config atomically, so a crash never leaves half a file."""
+    """Write the config atomically. A crash never leaves half a file."""
     atomic_write(path, tomli_w.dumps(to_dict(config)).encode(), mode=0o640)

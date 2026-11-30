@@ -19,7 +19,7 @@ To note something, with the exact time, from another terminal on the same Virgil
     python3 ~/dante-virgil/tools/virgil-record.py note "pulled the radio"
 
 When you stop it, it compresses everything into one .tar.gz to send back.
-Only standard Python is used, so it works offline.
+Only standard Python is used: it works offline.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ NOTES_POINTER = Path("/tmp/virgil-record-current")
 
 
 def home() -> Path:
-    # Under sudo, write to the person's own home, not root's.
+    # Under sudo, write to the person's home, not root's.
     user = os.environ.get("SUDO_USER")
     return Path(os.path.expanduser(f"~{user}")) if user else Path.home()
 

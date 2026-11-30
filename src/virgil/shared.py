@@ -1,7 +1,7 @@
 """Settings every member of a group shares, kept in step the same way as the member list.
 
-Most settings describe one Clock Box (its interfaces, its NICs, its own Dante
-devices), so they stay with it. These don't:
+Most settings describe one Clock Box (its interfaces, its NICs, its Dante
+devices) and stay with it. These don't:
 
 - `auto_trim` only matters on the leader, and leadership moves. If it were on in
   one Clock Box and off in another, auto-trim would quietly switch on and off
@@ -11,29 +11,28 @@ devices), so they stay with it. These don't:
   what anyone would expect. It travels as its scrypt hash, and only between
   members, over their mutual TLS.
 - The features switched on for the group (see virgil.features). Unlike the others,
-  these merge as a union: features are only ever added, so nothing can switch one
-  back off, and two members switching on different ones at once both count.
+  these merge as a union. Features are only ever added, and two members
+  switching on different ones at once both count.
 - The group's NTP key, for authenticating NTP between members (see the design
   document's "Authenticated NTP"). Like the password, it only travels between
   members, over their mutual TLS.
 
-An older Virgil ignores settings it doesn't know, so a group with members on
+An older Virgil ignores settings it doesn't know. A group with members on
 different versions keeps working.
 
 Each records when it was last changed. Heartbeats carry them, and a member that
-hears a newer change adopts it, so a change made anywhere reaches everyone,
+hears a newer change adopts it. A change made anywhere reaches everyone,
 including members that were offline at the time.
 
-"When" is by the clock of the Virgil that made the change, so three rules keep a
-wrong clock from winning every comparison (a newcomer whose clock is years ahead,
-say, whose every change would otherwise look the newest):
+"When" is by the clock of the Virgil that made the change. Three rules keep a
+wrong clock (a newcomer's, years ahead, say) from winning every comparison:
 
 - A Virgil joining a group takes on the group's settings outright (take_on_joining).
 - Only a Virgil whose clock has settled with its group can change them
   (clock_settled). That's for changes people make, from any member; changes the
   group makes by itself are the leader's (see virgil.daemon's acts_for_group).
-- A change is always stamped later than the one it replaces (next_stamp), so a
-  group whose time was once ahead, and then corrected, can still be changed.
+- A change is always stamped later than the one it replaces (next_stamp). A
+  group whose time was once ahead, then corrected, can still be changed.
 """
 
 from __future__ import annotations
@@ -53,8 +52,7 @@ class SharedError(ValueError):
 
 
 # Why a Virgil whose clock hasn't settled refuses to change what its group shares (see clock_settled).
-UNSETTLED = ("this Virgil's clock hasn't settled with its group yet, so it can't change what the group shares: "
-             "wait a minute or so, or do it on another member")
+UNSETTLED = "this Virgil's clock hasn't settled yet. Wait a minute, or make the change on another member."
 
 
 # The shared settings, in the order they're described.
@@ -123,7 +121,7 @@ def adopt(config: Config, theirs: dict[str, tuple[Any, float]]) -> list[tuple[st
     adopted = []
     for name, (value, changed) in theirs.items():
         if name == "features":
-            # A union: features are only ever added, so nothing can switch one back off.
+            # A union: features are only ever added.
             added = sorted(set(value) - set(config.features))
             if added:
                 config.features = sorted(set(config.features) | set(value))
@@ -154,13 +152,13 @@ def next_stamp(previous: float, now: float) -> float:
 
 def take_on_joining(config: Config, theirs: dict[str, tuple[Any, float]] | None, their_now: float | None) -> None:
     """On a Virgil joining a group: take on the group's settings, whatever this Virgil had, and however recent its
-    own changes claim to be. A setting the group has never set keeps this Virgil's value, with its stamp no later
-    than the inviting Virgil's clock, so nothing this Virgil brings can claim to be from the future. (Without the
-    group's settings, from an older Virgil, this Virgil's stamps are cleared, so the group's win.)"""
+    own changes claim to be. A setting the group has never set keeps this Virgil's value, stamped no later than
+    the inviting Virgil's clock. (Without the group's settings, from an older Virgil, this Virgil's stamps are
+    cleared, and the group's win.)"""
     for name in NAMES:
         stamp = f"{name}_changed"
         if name == "features":
-            # Never this Virgil's own: features are the group's, switched on by its members (see virgil.features).
+            # Never this Virgil's: features are the group's, switched on by its leader (see virgil.features).
             config.features = list(theirs[name][0]) if theirs is not None and name in theirs else []
             config.features_changed = theirs[name][1] if theirs is not None and name in theirs else 0.0
             continue

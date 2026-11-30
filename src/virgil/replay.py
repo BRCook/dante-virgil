@@ -1,7 +1,7 @@
 """Replaying a saved log: what every Virgil in it showed, at any moment of the session.
 
 A day's log is several hundred megabytes unpacked, too much to read through on every
-move of the web UI's slider. So a log is first prepared, once, in its own process at
+move of the web UI's slider. A log is first prepared, once, in a separate process at
 the lowest CPU and disk priority (as packing a log is): unpacked under CACHE, along
 with every member's log inside a group's, and indexed: where each status reading and
 each logged graph window starts in its file. Preparing also builds an overview of the
@@ -11,7 +11,7 @@ marks a prepared log as ready.
 
 After that, any moment can be reached directly: each Virgil's status reading nearest
 before it, and the graphs for a window ending at it, thinned exactly as the live
-page's are (by the same Recorder), so the page draws them with the same code.
+page's are (by the same Recorder), and the page draws them with the same code.
 
 Only one log is kept prepared at a time; preparing another, or deleting the log,
 removes it. It's never prepared when the disk would be left short.
@@ -47,7 +47,7 @@ GZIP_RATIO = 12  # a guess at how much a log grows when unpacked, before it's un
 PREPARE = ["nice", "-n", "19", "ionice", "-c", "3", sys.executable, "-m", "virgil.replay", "prepare"]
 
 
-# Preparing a log (in its own process).
+# Preparing a log (in a separate process).
 
 def _safe_extract(tar: tarfile.TarFile, into: Path) -> None:
     """Only plain files and folders, and only inside `into`: a log is trusted, but a damaged one shouldn't wander."""
@@ -194,7 +194,7 @@ def _read_line(path: Path, offset: float) -> dict[str, Any] | None:
 
 class RecentRecords:
     """Logged graph windows recently read, parsed: consecutive moments (playing, or dragging along the timeline)
-    mostly share their windows, so each only needs to read what's new."""
+    mostly share their windows: each only needs to read what's new."""
 
     def __init__(self, size: int = 256):
         self.size, self.records = size, collections.OrderedDict()
@@ -284,7 +284,7 @@ class Replays:
         self._recent = RecentRecords()
 
     def _room_for(self, archive: Path) -> bool:
-        """Whether unpacking the log would leave MIN_FREE_BYTES: its own size, or a guess for packed members' logs."""
+        """Whether unpacking the log would leave MIN_FREE_BYTES: its size, or a guess for packed members' logs."""
         try:
             with tarfile.open(archive) as tar:
                 need = sum(m.size * (GZIP_RATIO if m.name.endswith(".tar.gz") else 1) for m in tar.getmembers())

@@ -9,7 +9,7 @@ Please report security problems privately, not in a public issue:
 
 That opens a private report only the maintainer can see. It helps to include the version of Virgil (`virgilctl status`, or the bottom of the web UI), what you did, what happened, and what you expected.
 
-You should hear back within a week. Virgil is maintained by one person, so a fix may take longer than that, but you'll be told what's happening, and credited in the release notes if you'd like to be.
+You should hear back within a week.
 
 ## Supported versions
 

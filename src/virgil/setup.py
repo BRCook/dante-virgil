@@ -62,8 +62,8 @@ def check_ptp_interface(
         return PtpChoice(name, interface.driver)
     if accept_profile is None:
         return PtpChoice(name, None, "profile",
-                         f"{name} is a {profile.description}, which is known to need different settings from "
-                         f"Virgil's defaults: {profile.notes} Apply these settings instead of the defaults?")
+                         f"{name} is a {profile.description}, which needs different settings from Virgil's defaults: "
+                         f"{profile.notes} Do you want Virgil to apply these settings?")
     if accept_profile:
         return PtpChoice(name, interface.driver)
     return PtpChoice(name, None, note="Using the defaults. This NIC will probably not work with them.")

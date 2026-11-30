@@ -13,7 +13,7 @@ set -euo pipefail
 PREFIX=/opt/dante-virgil
 VENV="$PREFIX/venv"
 SERVICE_USER=dante-virgil
-# netaudio runs as a user of its own, which can't read Virgil's config or keys (see dante-virgil-netaudio.service).
+# netaudio runs as a separate user, which can't read Virgil's config or keys (see dante-virgil-netaudio.service).
 NETAUDIO_USER=dante-virgil-netaudio
 NETAUDIO_STATE=/var/lib/dante-virgil-netaudio
 CONFIG_DIR=/etc/dante-virgil
@@ -61,11 +61,11 @@ if (( ${#missing[@]} )); then
 else
     say "The Debian packages Virgil needs are already installed"
 fi
-# The PCI ID database names NICs properly. It's a nicety, so an offline Virgil carries on without it.
+# The PCI ID database names NICs properly. It's a nicety: an offline Virgil carries on without it.
 if ! dpkg-query -W -f='${Status}' pci.ids 2>/dev/null | grep -q "install ok installed"; then
     say "Installing the PCI ID database, for NIC names"
     if ! apt-get install -y --no-install-recommends pci.ids; then
-        echo "Couldn't install pci.ids (offline?). Virgil will use its own NIC names until it's installed."
+        echo "Couldn't install pci.ids (offline?). NICs will be listed without names until it's installed."
     fi
 fi
 
@@ -83,7 +83,7 @@ if ! id -u "$NETAUDIO_USER" >/dev/null 2>&1; then
         --shell /usr/sbin/nologin "$NETAUDIO_USER"
 fi
 
-# requirements.txt is what gets installed, so it has to match pyproject.toml and uv.lock. If a step was
+# requirements.txt is what gets installed, and it has to match pyproject.toml and uv.lock. If a step was
 # missed (uv lock, or uv export), refuse, rather than quietly install something stale.
 if ! python3 "$REPO/tools/check_requirements.py"; then
     echo "Refusing to install: requirements.txt doesn't match pyproject.toml and uv.lock (see above)." >&2
@@ -101,16 +101,16 @@ else
     say "Installing Virgil and its dependencies into $VENV (this takes a few minutes)"
     python3 -m venv --clear "$VENV"
     "$VENV/bin/pip" install --quiet --no-deps --require-hashes -r "$REPO/requirements.txt"
-    # The build tools too, pinned and checked like everything else, so building Virgil never fetches one unchecked.
+    # The build tools too, pinned and checked like everything else.
     # They stay in the environment, unused at run time.
     "$VENV/bin/pip" install --quiet --no-deps --require-hashes -r "$REPO/build-requirements.txt"
     printf '%s\n' "$wanted_stamp" > "$REQUIREMENTS_STAMP"
     REBUILT=1
 fi
-# --no-build-isolation: build with the pinned tools just installed, rather than letting pip fetch its own.
+# --no-build-isolation: build with the pinned tools just installed, rather than letting pip fetch others.
 "$VENV/bin/pip" install --quiet --no-deps --no-build-isolation --force-reinstall "$REPO"
 ln -sf "$VENV/bin/virgilctl" /usr/local/bin/virgilctl
-# netaudio too, unless someone has a netaudio of their own there.
+# netaudio too, unless someone has another netaudio there.
 if [[ -e /usr/local/bin/netaudio && "$(readlink /usr/local/bin/netaudio)" != "$VENV/bin/netaudio" ]]; then
     echo "Leaving /usr/local/bin/netaudio alone: it isn't Virgil's"
 elif [[ -x "$VENV/bin/netaudio" ]]; then
@@ -126,7 +126,7 @@ systemd-tmpfiles --create "$TMPFILES_DIR/dante-virgil.conf"
 systemctl daemon-reload
 
 if [[ -e "$APPARMOR_PROFILE" ]]; then
-    say "Letting chronyd read Virgil's config through AppArmor"
+    say "Letting chronyd read Virgil's config and NTP keys through AppArmor"
     # Debian's profile includes this local file, which is meant for additions like this one.
     for rule in "$APPARMOR_RULE" "$APPARMOR_KEYS_RULE"; do
         if ! grep -qxF "$rule" "$APPARMOR_LOCAL" 2>/dev/null; then
@@ -154,10 +154,8 @@ else
     runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" config init
 fi
 # From here on, everything in $CONFIG_DIR is done as $SERVICE_USER, never as root. The directory belongs to that
-# user, and root working in a directory someone else owns can be misdirected with a symlink: the chmod and chown
-# that used to follow here (on tls, tls/cert.pem and tls/key.pem) would have changed whatever those names had been
-# pointed at. Made by the service user, the certificate and key are already its own, with the right permissions
-# (see virgil.tls.generate), so there's nothing left for root to adjust.
+# user, and root working in a directory someone else owns can be misdirected with a symlink. Made by the service
+# user, the certificate and key already belong to it, with the right permissions (see virgil.tls.generate).
 runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" tls init
 
 say "Starting virgild"
@@ -165,7 +163,7 @@ systemctl enable dante-virgil.service >/dev/null 2>&1
 systemctl restart dante-virgil.service
 
 # Before Virgil 2.0, netaudio ran as $SERVICE_USER, keeping its history and caches in that user's folder. Move them
-# to its own, with it stopped, since its history is in SQLite databases it may be writing.
+# to its folder, with it stopped: its history is in SQLite databases it may be writing.
 OLD_HOME=/var/lib/dante-virgil
 if [[ ! -e "$NETAUDIO_STATE/.local/share/netaudio" ]] && [[ -e "$OLD_HOME/.local/share/netaudio" || \
         -e "$OLD_HOME/.cache/netaudio" || -e "$OLD_HOME/.config/netaudio" ]]; then
@@ -198,7 +196,7 @@ echo "Virgil is installed, and this Virgil's config is at $CONFIG_DIR/virgil.tom
 if ! grep -q '^ptp_interface' "$CONFIG_DIR/virgil.toml"; then
     cat << MESSAGE
 
-Next, choose the interface that faces the console:
+Next, choose the interface that faces the Dante devices:
 
   virgilctl interfaces
   sudo virgilctl config set ptp_interface <name>

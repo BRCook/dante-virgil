@@ -42,7 +42,7 @@ class EventLog:
         self._load()
 
     def _load(self) -> None:
-        """The latest events from the file, newest first, so the history outlasts a restart."""
+        """The latest events from the file, newest first. The history outlasts a restart."""
         lines: list[str] = []
         for path in (self.path.with_suffix(".jsonl.1"), self.path):
             try:

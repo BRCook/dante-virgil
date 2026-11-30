@@ -1,13 +1,13 @@
 """Watching PTP on the PTP interface.
 
 A raw socket with a kernel filter sees every PTP packet on the PTP interface
-(UDP ports 319 and 320), and nothing else, so audio never reaches Virgil. From
-them it learns:
+(UDP ports 319 and 320), and nothing else: audio never reaches Virgil. From them
+it learns:
 
-- this Virgil's own grandmaster identity, from the Announce messages ptp4l sends;
-- its local Dante devices: every Dante device sends PTPv1 for Dante's own
-  clocking, and PTPv2 Delay Requests once it follows this Virgil. PTP never
-  crosses the radio, so anything sending PTP here is local;
+- this Virgil's grandmaster identity, from the Announce messages ptp4l sends;
+- its local Dante devices: every Dante device sends PTPv1 for Dante's
+  clocking, and PTPv2 Delay Requests once it follows this Virgil. PTP doesn't
+  cross the radio, and anything sending PTP here is local;
 - leaks: an Announce from another member's grandmaster means PTP is crossing
   the radio, and one from any other grandmaster is a foreign leader.
 
@@ -27,7 +27,7 @@ log = logging.getLogger("virgild.ptp")
 
 ETH_P_IP = 0x0800
 # Linux only gives outgoing packets to raw sockets opened for every protocol,
-# and this Virgil's own Announce messages are outgoing. The kernel filter
+# and this Virgil's Announce messages are outgoing. The kernel filter
 # still drops everything that isn't PTP over IPv4.
 ETH_P_ALL = 0x0003
 PACKET_OUTGOING = 4
@@ -157,7 +157,7 @@ class PtpState:
     """What PTP watching has learned, kept up to date by observe()."""
 
     own_identity: str | None = None
-    # When this Virgil's own PTPv2 Announce last went out: ptp4l is serving.
+    # When this Virgil's PTPv2 Announce last went out: ptp4l is serving.
     own_announced_at: float | None = None
     # When PTP was last heard from anything other than this Virgil.
     last_heard: float | None = None
@@ -201,8 +201,8 @@ class PtpState:
     def bridging(self, now: float, within: float = BRIDGING_SILENCE) -> list[str]:
         """Local devices bridging this Virgil's PTPv2 into PTPv1, as a Wing does.
 
-        A bridging device sends PTPv1 Syncs four times a second, so this much silence is
-        dozens of missed Syncs: it has stopped bridging, rather than dropped a few.
+        A bridging device sends PTPv1 Syncs four times a second. This much silence is
+        dozens of missed Syncs: it has stopped bridging, not dropped a few.
         """
         return sorted(a for a, d in self.devices.items() if d.v1_bridging_at and now - d.v1_bridging_at <= within)
 
@@ -221,7 +221,7 @@ class PtpState:
         """Warnings about grandmasters heard on the PTP interface.
 
         member_identities maps identity to name. explained holds the addresses
-        of local devices whose own warning already says why they're announcing.
+        of local devices whose warning already says why they're announcing.
         """
         warnings = []
         for identity, (source, _) in sorted(self.foreign.items()):

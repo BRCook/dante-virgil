@@ -2,8 +2,8 @@
 
 Every action is a POST that needs a valid session cookie and the header
 X-Virgil-Request. Browsers won't let another site send that header without
-permission, so with the session cookie only sent by the Virgil's own pages,
-no other web page can act on someone's behalf. A request whose Origin is
+permission. With the session cookie only sent by the Virgil's pages, no
+other web page can act on someone's behalf. A request whose Origin is
 another site is refused outright.
 """
 
@@ -46,7 +46,7 @@ class WebApi:
         self.daemon = daemon
         self.sessions = Sessions()
         self.attempts = Attempts()
-        # Checking a password takes a second or so and 32 MiB with strong hashes: one at a time, so simultaneous
+        # Checking a password takes a second or so and 32 MiB with strong hashes: one at a time. Simultaneous
         # logins can't each take that at once.
         self._checking = asyncio.Semaphore(1)
 
@@ -72,7 +72,7 @@ class WebApi:
 
         async def checked(request: web.Request) -> web.Response:
             if request.headers.get(HEADER) != "1" or not self._same_site(request):
-                return _error("refused: this request didn't come from Virgil's own page", 403)
+                return _error("refused: this request didn't come from Virgil's page", 403)
             if not self.logged_in(request):
                 return _error("log in to change things", 401)
             return await handler(request, await self._body(request))
@@ -89,7 +89,7 @@ class WebApi:
 
     async def login(self, request: web.Request) -> web.Response:
         if request.headers.get(HEADER) != "1" or not self._same_site(request):
-            return _error("refused: this request didn't come from Virgil's own page", 403)
+            return _error("refused: this request didn't come from Virgil's page", 403)
         if not self.daemon.config.web_password:
             return _error("no password is set. On this Virgil, run: sudo virgilctl password", 409)
         address = request.remote or "unknown"
@@ -174,7 +174,7 @@ class WebApi:
         return web.json_response({"auto_trim": enabled})
 
     async def device(self, request: web.Request, body: dict) -> web.Response:
-        """Change a console's enforce setting: this Virgil's own, or a member's, by asking that member."""
+        """Change a Dante device's enforce setting: this Virgil's, or a member's, by asking that member."""
         mac = normalise_mac(body.get("mac"))
         setting, enabled, virgil = body.get("setting"), body.get("enabled"), body.get("virgil")
         if mac is None or setting not in ("ptpv2", "aes67") or not isinstance(enabled, bool):
@@ -187,7 +187,7 @@ class WebApi:
         reply = await self.daemon._member_call(virgil, "POST", DEVICE_PATH,
                                                {"mac": mac, "setting": setting, "enabled": enabled})
         if reply is None:
-            return _error(f"{group.members[virgil].name} didn't answer, so its console wasn't changed", 503)
+            return _error(f"{group.members[virgil].name} didn't answer. The Dante device wasn't changed.", 503)
         return web.json_response(reply)
 
     async def invite(self, request: web.Request, body: dict) -> web.Response:
@@ -258,10 +258,9 @@ class WebApi:
         if missing and add_stanzas is None:
             names = " and ".join(missing)
             return web.json_response({"needs": "stanza", "interfaces": missing, "message": (
-                f"{names} {'isn' if len(missing) == 1 else 'aren'}'t set up in the OS (there's no setup for "
-                f"{'it' if len(missing) == 1 else 'them'} in /etc/network/interfaces), so "
-                f"{'it' if len(missing) == 1 else 'they'} won't have an address after a reboot. Add a standard DHCP "
-                f"setup for {'it' if len(missing) == 1 else 'them'}?")}, status=409)
+                f"{names} {'is' if len(missing) == 1 else 'are'} not set up in /etc/network/interfaces: "
+                f"{'it' if len(missing) == 1 else 'they'} will not come up after a reboot. Do you want Virgil to "
+                f"create a standard DHCP setup for {'it' if len(missing) == 1 else 'them'}?")}, status=409)
         if (choice.name, choice.nic_profile, mgmt) == (config.ptp_interface, config.nic_profile, config.mgmt_interface):
             if missing and add_stanzas:
                 self.daemon.update_dhcp_names(add=missing, force=True)

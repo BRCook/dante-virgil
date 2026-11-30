@@ -8,8 +8,8 @@ election changes its mind while a change is under way, the manager goes
 straight on to the latest decision when it finishes.
 
 Listening never stops anything. When virgild starts, the manager adopts
-whatever the units are already running, so restarting virgild or updating
-Virgil never disturbs a console.
+whatever the units are already running. Restarting virgild or updating Virgil
+doesn't disturb a Dante device.
 """
 
 from __future__ import annotations
@@ -113,11 +113,9 @@ class TimingManager:
             if target is None:
                 new = None
             else:
-                # Building the request doesn't check it; reading it back, exactly as virgil-root will, does. That
-                # check used to sit outside this try, so a setting out of range (a trim beyond ±1000 ppm, typed
-                # into the config) raised here, ended this task, and took virgild down with it, over and over.
-                # Now it's logged, and the timing services carry on as they are until the setting is put right
-                # (which pokes this again).
+                # Building the request doesn't check it; reading it back, exactly as virgil-root will, does. A
+                # setting out of range (a trim beyond ±1000 ppm, typed into the config) is logged, and the timing
+                # services carry on as they are until the setting is put right (which pokes this again).
                 try:
                     new = self._build(target)
                     if new is not None:

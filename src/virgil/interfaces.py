@@ -1,7 +1,7 @@
 """Network interfaces, and what each one can do for PTP.
 
 Timestamping capabilities come straight from the kernel with the
-ETHTOOL_GET_TS_INFO ioctl, the same call `ethtool -T` makes, so there's no
+ETHTOOL_GET_TS_INFO ioctl, the same call `ethtool -T` makes: there's no
 ethtool output to parse and no root needed.
 """
 
@@ -195,12 +195,10 @@ def get_interface(
 
 # Every interface's IPv4 addresses, from one run of `ip`, and when it was read.
 #
-# virgild asks for the management and PTP interfaces' addresses and networks every two seconds, and each question
-# used to be its own `ip` process: four or five of them, each run on virgild's event loop, which stood still while
-# it waited. Now one `ip` call answers them all (it lists every interface), and its answer is kept for a moment, so
-# the questions that follow in the same check are answered from memory. virgild refreshes it in a thread just
-# before each check (see refresh_addresses), so its event loop doesn't wait for `ip` at all.
-ADDRESSES_KEPT_FOR = 1.0  # seconds: less than the two between virgild's checks, so each check reads afresh
+# virgild asks for the management and PTP interfaces' addresses and networks every two seconds. One `ip` call
+# answers every question in a check (it lists every interface), and its answer is kept for a moment. virgild
+# refreshes it in a thread just before each check (see refresh_addresses): its event loop doesn't wait for `ip`.
+ADDRESSES_KEPT_FOR = 1.0  # seconds: less than the two between virgild's checks, and each check reads afresh
 _addresses: tuple[float, dict[str, list[dict]]] | None = None
 
 
@@ -232,7 +230,7 @@ def refresh_addresses() -> dict[str, list[dict]]:
 def _addr_info(name: str, run: Callable[..., subprocess.CompletedProcess]) -> list[dict]:
     """An interface's addresses, as `ip -j` describes them."""
     if run is not subprocess.run:
-        # Given a runner of its own (as the tests do): ask it about this interface alone, and keep nothing.
+        # Given a runner (as the tests do): ask it about this interface alone, and keep nothing.
         return [info for entry in _ip_json(run, "dev", name) for info in entry.get("addr_info", [])]
     kept = _addresses
     found = kept[1] if kept is not None and time.monotonic() - kept[0] <= ADDRESSES_KEPT_FOR else refresh_addresses()

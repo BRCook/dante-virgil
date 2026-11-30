@@ -6,7 +6,7 @@ so it only travels between members, over their mutual TLS, and new members get i
 they join. Chrony signs and checks every NTP packet between members with it.
 
 The key changes whenever a member is removed, since that member knows the old one. The
-new key keeps the old one as its "previous", and both go into chrony's key file, so the
+new key keeps the old one as its "previous", and both go into chrony's key file: the
 leader goes on accepting a follower still using the old one until it moves over, and
 nobody's sync is interrupted.
 """

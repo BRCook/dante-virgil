@@ -6,7 +6,7 @@ sequence number; one that hasn't come back within a second counts as lost.
 
 Each reply's arrival is the kernel's receive timestamp, not the moment virgild
 gets round to reading it: virgild's event loop is often busy (with heartbeats,
-graphs, netaudio), and timing replies when they're read counted its own delays
+graphs, netaudio), and timing replies when they're read would count its delays
 as round trip, and as jitter. The send time comes from the same clock (the
 kernel's real-time clock), read immediately before sending.
 """
@@ -101,7 +101,7 @@ class Pinger:
             except OSError as error:  # binding to an interface that's gone, say
                 log.warning("Can't ping from %s: %s", self.interface or "this Virgil", error)
                 return False
-        log.warning("Can't open an ICMP socket, so the link's round trip isn't measured")
+        log.warning("Can't open an ICMP socket. Unable to measure round trip time.")
         return False
 
     def _readable(self) -> None:

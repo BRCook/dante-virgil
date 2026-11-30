@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
-    """Write a file atomically, so a crash never leaves half a file.
+    """Write a file atomically. A crash never leaves half a file.
 
     The new file keeps the owner of the file it replaces, or takes the owner
     of its directory if it's new. That way, running virgilctl with sudo

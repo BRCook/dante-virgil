@@ -1,17 +1,17 @@
-"""Measuring a card's transmit timestamp slots, before ptp4l starts.
+"""Measuring a NIC's transmit timestamp slots, before ptp4l starts.
 
 Run by `virgil-root sync` during a setup from scratch: ptp4l is stopped, and the
-Dante devices are re-locking anyway, so nothing depends on the card for these few
+Dante devices are re-locking anyway: nothing depends on the NIC for these few
 seconds. The probe sends small frames that ask for hardware transmit timestamps,
 and counts how many timestamps come back:
 
 1. **Hardware timestamps at all:** one frame. No timestamp, no measurement.
 2. **Slots:** several processes, one per CPU core (up to ten), each pinned to its
    own core, wait for the same instant on the system's monotonic clock, then each
-   send one frame. That asks the card for that many timestamps at once, so the
-   number that come back is the number of slots, up to the number of senders. The
-   median of 20 such rounds is the count, so one round thrown off by the OS doesn't
-   skew it. If every sender gets its timestamp, the card has *at least* that many.
+   send one frame. That asks the NIC for that many timestamps at once. The number
+   that come back is the number of slots, up to the number of senders. The count
+   is the median of 20 such rounds, outvoting a round the OS threw off. If every
+   sender gets its timestamp, the NIC has *at least* that many.
 3. **Contention:** two of those pinned processes, standing in for ptp4l and the
    PTPv1 grandmaster (separate programs, which can send at the same moment on
    different cores), each sending a frame at the same instant, 50 times. A card
@@ -105,7 +105,7 @@ class Card:
         raise NotImplementedError
 
     def dropped(self) -> int | None:
-        """The driver's own count of transmit timestamps it skipped or gave up on, or None if it doesn't count."""
+        """The driver's count of transmit timestamps it skipped or gave up on, or None if it doesn't count."""
         return None
 
     def close(self) -> None:
@@ -213,7 +213,7 @@ class _Senders:
                         if deadline == 0:
                             break
                         while time.monotonic_ns() < deadline:
-                            pass  # spin, so the send happens at the instant, not whenever we're woken
+                            pass  # spin: the send happens at the instant, not whenever we're woken
                         try:
                             sock.send(frame)
                         except OSError:

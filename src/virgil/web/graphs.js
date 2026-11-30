@@ -1,11 +1,11 @@
 "use strict";
 
 // Graphs: the last few minutes of every clock, console and the link, drawn on
-// canvases with no library, so they work offline. Times use the page's units.
+// canvases with no library, and work offline. Times use the page's units.
 // Relies on app.js for el(), replace(), UNITS and the chosen unit.
 
 const CHARTS = [
-  // In groups of three, so each row holds related charts. Time charts start in a unit that suits them;
+  // In groups of three: each row holds related charts. Time charts start in a unit that suits them;
   // null follows the page's Units setting.
   { id: "offset", group: "Clocks", title: "Clock offset from the leader", kind: "time", signed: true, unit: null },
   { id: "phc", group: "Clocks", title: "PHC offset from system clock", kind: "time", signed: true, unit: null },
@@ -18,8 +18,8 @@ const CHARTS = [
   { id: "loss", group: "Link", title: "Ping packet loss", kind: "percent" },
 ];
 const WINDOWS = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]];
-// Consoles and Clock Boxes draw from separate sets, each ordered so neighbours contrast, so two consoles (or two
-// Clock Boxes) never end up in near-identical colours, whatever they're called.
+// Dante devices and Clock Boxes draw from separate sets, each ordered so neighbours contrast. Two Dante devices (or
+// two Clock Boxes) never end up in near-identical colours, whatever they're called.
 const CONSOLE_COLOURS = ["#9c6ade", "#e07a5f", "#59a14f", "#b07aa1", "#edc948", "#ff9da7"];
 const VIRGIL_COLOURS = ["#4c78a8", "#2a9d8f", "#56b4e9", "#8d99ae", "#76b7b2", "#bab0ac"];
 
@@ -38,7 +38,7 @@ function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-// Each time chart's unit: the one chosen for it on this browser, else its own default, else the page's.
+// Each time chart's unit: the one chosen for it on this browser, else the chart's default, else the page's.
 const GRAPH_DIGITS = { ns: 0, us: 2, ms: 3 };
 const UNIT_ORDER = ["ns", "us", "ms"];
 
@@ -89,8 +89,8 @@ function summaryParts(chart, summary) {
     case "median":
       if (!number(summary.value) || !number(summary.spread)) return null;
       return [`median ${formatValue(chart, summary.value)}, spread ${formatValue(chart, summary.spread)}`,
-        `Half the readings ${over} were below the median. The spread is how steady it was: the middle 80% of `
-        + `readings fell within ${formatValue(chart, summary.spread)} of each other`];
+        `Half the readings ${over} were below the median. The middle 80% fell within `
+        + `${formatValue(chart, summary.spread)} of each other.`];
     case "total":
       return number(summary.value)
         ? [`total ${Math.round(summary.value).toLocaleString("en")}`, `Late packets counted ${over}`] : null;
@@ -104,7 +104,7 @@ function summaryParts(chart, summary) {
 }
 
 function scaled(chart, value) {
-  // Values on the axis, in the chart's own time unit for times.
+  // Values on the axis, in the chart's time unit for times.
   return chart.kind === "time" ? value / UNITS[chartUnit(chart)].scale : value;
 }
 
@@ -156,7 +156,7 @@ function drawChart(canvas, chart, series) {
   g.textBaseline = "middle";
   for (let v = low; v <= high + step / 2; v += step) {
     g.beginPath(); g.moveTo(left, y(v)); g.lineTo(left + plotW, y(v)); g.stroke();
-    // As many decimals as the step between ticks needs, so small values never all read "0" (ppm keeps at least 2).
+    // As many decimals as the step between ticks needs: small values never all read "0" (ppm keeps at least 2).
     const digits = Math.max(chart.kind === "ppm" ? 2 : 0, -Math.floor(Math.log10(step)));
     const label = new Intl.NumberFormat("en", { maximumFractionDigits: Math.min(digits, 6) }).format(v);
     g.fillText(label, left - 6, y(v));
@@ -165,7 +165,7 @@ function drawChart(canvas, chart, series) {
   g.textBaseline = "top";
   for (let i = 0; i <= 4; i++) {
     const t = -graphWindow + (graphWindow * i) / 4;
-    // The last label ends at the edge rather than straddling it, so it's never cut off.
+    // The last label ends at the edge rather than straddling it, and is never cut off.
     g.textAlign = i === 4 ? "right" : "center";
     g.fillText(agoLabel(t), x(t), top + plotH + 6);
   }
@@ -232,7 +232,7 @@ function renderGraphs() {
     }, label)));
   const shown = CHARTS.filter((c) => byChart[c.id]);
   if (!shown.length) {
-    return replace("graphs", controls, el("p", { class: "hint" }, "Nothing to graph yet: figures appear within a few seconds."));
+    return replace("graphs", controls, el("p", { class: "hint" }, "Nothing to graph yet."));
   }
   const cards = shown.map((chart) => {
     // Grouped by console: its worst, then its average, then its setting.

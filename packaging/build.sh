@@ -8,14 +8,14 @@
 # The release workflow (.github/workflows/release.yml) runs it on GitHub's amd64 and arm64 machines.
 #
 # BARE_STATUS can name a copy of /var/lib/dpkg/status from a bare Debian 13 (the workflow saves one before
-# installing the build's own tools), so the offline bundle includes everything a bare system lacks, even what
+# installing the build's tools). The offline bundle includes everything a bare system lacks, even what
 # this machine has installed for building (python3, for one).
 #
 # For testing the package itself away from Debian 13: PYTHON names a Python 3.13 to download the wheels with, and
 # NO_BUNDLE=1 skips the offline bundle (apt elsewhere would fetch the wrong distribution's packages).
 #
 # Makes, in the output folder:
-#   dante-virgil_VERSION_ARCH.deb              needs Debian's own packages (chrony, linuxptp...) from the network
+#   dante-virgil_VERSION_ARCH.deb              needs Debian's packages (chrony, linuxptp...) from the network
 #   dante-virgil-offline_VERSION_ARCH.tar      the .deb, those Debian packages too, and install.sh to install offline
 
 set -euo pipefail
@@ -31,11 +31,11 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ARCH=$(dpkg --print-architecture)
 PREFIX=/opt/dante-virgil
 
-[[ $EUID -eq 0 ]] || die "run this as root: it asks apt which Debian packages the offline bundle needs"
+[[ $EUID -eq 0 ]] || die "run this as root"
 [[ $ARCH == amd64 || $ARCH == arm64 ]] || die "Virgil is built for amd64 and arm64, and this is $ARCH"
 PYTHON=${PYTHON:-python3}
 "$PYTHON" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))' \
-    || die "this needs Debian 13's Python 3.13, so the wheels match the Clock Boxes', and this is $("$PYTHON" --version)"
+    || die "this needs Debian 13's Python 3.13, and this is $("$PYTHON" --version)"
 
 # The tag says what's being released; pyproject.toml says what Virgil reports. They must agree.
 declared=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "$REPO/pyproject.toml" | head -1)
@@ -55,7 +55,7 @@ echo "==> Downloading Virgil's dependencies, checking each against requirements.
 "$WORK/venv/bin/pip" download --quiet --only-binary=:all: --no-deps --require-hashes \
     -r "$REPO/requirements.txt" -d "$WHEELS"
 
-echo "==> Building Virgil's own wheel, with the pinned build tools"
+echo "==> Building Virgil's wheel with the pinned build tools"
 "$WORK/venv/bin/pip" install --quiet --no-deps --require-hashes -r "$REPO/build-requirements.txt"
 "$WORK/venv/bin/pip" wheel --quiet --no-deps --no-build-isolation -w "$WHEELS" "$REPO"
 ls "$WHEELS"/dante_virgil-"$VERSION"-*.whl >/dev/null 2>&1 || die "Virgil's wheel wasn't built as version $VERSION"

@@ -10,7 +10,7 @@ APPARMOR_LOCAL=/etc/apparmor.d/local/usr.sbin.chronyd
 
 case "$1" in
     remove|purge)
-        # The Python environment was built when installing, so dpkg doesn't know its files.
+        # The Python environment was built when installing: dpkg doesn't know its files.
         rm -rf "$PREFIX/venv" /run/dante-virgil /run/dante-virgil-generated
         rmdir "$PREFIX" 2>/dev/null || true
         if [ -e /etc/network/interfaces ] && grep -q '# Set by Virgil' /etc/network/interfaces; then

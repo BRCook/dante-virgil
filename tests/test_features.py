@@ -140,7 +140,7 @@ def test_a_joiner_too_old_for_the_groups_features_is_refused_and_the_invite_kept
     config.features, config.ntp_key = ["ntp_auth"], new_key()
     secret, _ = create_invite(config.group, time.time())
     body = {"secret": secret, "id": "b" * 32, "name": "Box B", "cert": _cert("box-b"), "version": "1.1.0"}
-    with pytest.raises(JoinError, match="uses Authenticated NTP.*update it"):
+    with pytest.raises(JoinError, match="uses Authenticated NTP.*Update this Virgil"):
         handle_join(config, body, time.time())
     old = {k: v for k, v in body.items() if k != "version"}  # a 1.x Virgil sends no version at all
     with pytest.raises(JoinError, match="an older version"):

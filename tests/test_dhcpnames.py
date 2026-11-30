@@ -60,15 +60,15 @@ def test_a_hostname_someone_wrote_is_left_alone():
     mine = BOX.replace("iface enp1s0 inet dhcp\n", "iface enp1s0 inet dhcp\n    hostname my-own-name\n")
     text, notes = apply(mine, wanted_names("box", "enp1s0", "enp5s0"))
     assert "hostname my-own-name" in text and "hostname box-ptp" not in text
-    assert "enp1s0 already has a hostname of its own; leaving it" in notes
+    assert "enp1s0 already has a hostname. Leaving it unchanged." in notes
 
 
 def test_static_and_missing_interfaces():
     static = BOX.replace("iface enp1s0 inet dhcp", "iface enp1s0 inet static\n    address 10.0.0.2/24")
     text, notes = apply(static, wanted_names("box", "enp1s0", "enp9s0"))
     assert "hostname box-ptp" not in text
-    assert "enp1s0 doesn't use DHCP, so it has no lease to name" in notes
-    assert "enp9s0 isn't configured in this file, so its lease can't be named here" in notes
+    assert "enp1s0 doesn't use DHCP. It has no lease to name." in notes
+    assert "enp9s0 isn't configured in this file. Its lease can't be named here." in notes
 
 
 DHCPCD = """# A sample configuration for dhcpcd.
@@ -85,7 +85,7 @@ def test_nogateway_for_the_ptp_interface():
 
     text = apply_dhcpcd(DHCPCD, "enp1s0", "enp5s0")
     assert text.startswith(DHCPCD)
-    assert text.endswith(f"{BLOCK_START}\n# The PTP interface faces a console, so it mustn't become the default "
+    assert text.endswith(f"{BLOCK_START}\n# The PTP interface must not become the default "
                          f"route.\ninterface enp1s0\nnogateway\n{BLOCK_END}\n")
     assert apply_dhcpcd(text, "enp1s0", "enp5s0") == text  # running again changes nothing
     moved = apply_dhcpcd(text, "enp2s0", "enp5s0")

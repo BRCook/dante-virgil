@@ -3,7 +3,7 @@
 While recording, a Virgil writes into a folder under RECORDINGS:
 
     status.jsonl       its status every 2 s: clocks, roles, consoles, members, open alerts
-    graphs.jsonl       its graphs every 30 s, at full resolution (each covers 40 s, so they overlap)
+    graphs.jsonl       its graphs every 30 s, at full resolution (each covering 40 s, overlapping)
     diagnostics.jsonl  each console's full netaudio diagnostics every 5 minutes, without histories
     events.jsonl       the event history during the session (alerts, and what the group did)
     journal.log        its timing services' logs
@@ -14,7 +14,7 @@ log. The events are written once, when the session stops. Diagnostics, at about 
 console's receive paths, are recorded every 5 minutes for the same reason.
 
 Stopping packs the folder into <name>.tar.gz, in a separate tar process at the lowest CPU and disk
-priority: packing a long session takes minutes, and must never crowd out chrony, phc2sys or ptp4l. A
+priority. Packing a long session takes minutes, and chrony, phc2sys and ptp4l come first. A
 recording stops itself after MAX_SECONDS, or when the disk is down to MIN_FREE_BYTES.
 """
 
@@ -44,7 +44,7 @@ GRAPHS_EVERY = 15  # status readings (30 s)
 DIAGNOSTICS_EVERY = 150  # status readings (5 minutes)
 UNITS = ["dante-virgil", "dante-virgil-chrony", "dante-virgil-ptp4l", "dante-virgil-phc2sys",
          "dante-virgil-netaudio", "dante-virgil-trim", "dante-virgil-sync"]
-# Both end with \Z, not $: in Python, $ also matches just before a final newline, so "x.tar\n" used to pass.
+# Both end with \Z, not $: in Python, $ also matches just before a final newline, and would let "x.tar\n" pass.
 ARCHIVE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.tar(\.gz)?\Z")
 STAMP = re.compile(r"^[0-9]{8}-[0-9]{6}\Z")
 
@@ -82,8 +82,8 @@ def summary_path(archive: Path) -> Path:
 
 
 async def summarise(folder: Path) -> None:
-    """Write the session's summary into its folder, in its own process at the lowest CPU and disk priority: a long
-    session takes a while to read, and the timing services come first. Done here instead if that can't run."""
+    """Write the session's summary into its folder, in a separate process at the lowest CPU and disk priority. A
+    long session takes a while to read, and the timing services come first. Done here instead if that can't run."""
     try:
         process = await asyncio.create_subprocess_exec(
             *SUMMARISE, str(folder), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
@@ -104,8 +104,8 @@ async def summarise(folder: Path) -> None:
 
 
 async def pack(folder: Path, archive: Path) -> None:
-    """Pack a session's folder into a .tar.gz, in its own process at the lowest CPU and disk priority, so the
-    timing services always come first. Falls back on Python's tarfile if tar can't run."""
+    """Pack a session's folder into a .tar.gz, in a separate process at the lowest CPU and disk priority, behind the
+    timing services. Falls back on Python's tarfile if tar can't run."""
     try:
         process = await asyncio.create_subprocess_exec(
             *PACK, str(archive), "-C", str(folder.parent), folder.name,
@@ -125,7 +125,7 @@ async def pack(folder: Path, archive: Path) -> None:
 
 
 def summary_of(archive: Path) -> dict[str, Any] | None:
-    """One Virgil's summary of its own log: from the copy beside it, or from inside it (as when a member sent it)."""
+    """One Virgil's summary of its log: from the copy beside it, or from inside it (as when a member sent it)."""
     try:
         data = json.loads(summary_path(archive).read_text())
     except (OSError, ValueError):
@@ -162,13 +162,12 @@ class Session:
         self._task: asyncio.Task | None = None
         self._journal: asyncio.subprocess.Process | None = None
         # What stops the session when it stops itself (after MAX_SECONDS, or when the disk is nearly full). virgild
-        # sets this to its own stop_recording, so a group's session is stopped on every member and bundled, just
-        # as when someone presses Stop: left to stop() alone, the coordinator's log was saved by itself, the
-        # members were never told, and Stop then answered "not logging".
+        # sets this to its stop_recording: a group's session is stopped on every member and bundled, as when
+        # someone presses Stop.
         self.on_auto_stop: Callable[[], Any] | None = None
         # The archive from a session that stopped itself, until someone collects it (see take_auto_stopped).
         self.auto_stopped: str | None = None
-        # Set while the session is being stopped and packed, so a second stop() waits for the first (see stop).
+        # Set while the session is being stopped and packed. A second stop() waits for the first (see stop).
         self._stopping: asyncio.Future | None = None
 
     # State
@@ -208,8 +207,8 @@ class Session:
                 args = ["journalctl", "-f", "-n", "0", "-o", "short-iso-precise"]
                 for unit in self.units:
                     args += ["-u", unit]
-                # journalctl gets its own copy of the file; this one is closed once it has, rather than left open
-                # for every session's lifetime.
+                # journalctl gets a copy of the file handle. This one is closed straight away, not kept open for the
+                # session's lifetime.
                 with (folder / "journal.log").open("w") as journal:
                     self._journal = await asyncio.create_subprocess_exec(
                         *args, stdout=journal, stderr=asyncio.subprocess.DEVNULL)
@@ -262,7 +261,7 @@ class Session:
         archive = folder.with_name(folder.name + ".tar.gz")
         await summarise(folder)
         await pack(folder, archive)
-        try:  # a copy beside the archive, so the web UI can show it without unpacking anything
+        try:  # a copy beside the archive: the web UI shows it without unpacking anything
             shutil.copyfile(folder / "summary.json", summary_path(archive))
         except OSError:
             pass
@@ -271,7 +270,7 @@ class Session:
         return archive.name
 
     def _stop_itself(self) -> None:
-        """Stop from inside the session's own task, which is about to end: in a task of its own (see virgil.tasks)."""
+        """Stop from inside the session's task, which is about to end: in a separate task (see virgil.tasks)."""
         from virgil.tasks import spawn
 
         async def stop() -> None:
@@ -363,5 +362,5 @@ class Session:
         except (OSError, ValueError):
             data = _summary_inside(path)
         if isinstance(data, dict) and "virgils" not in data:
-            data = {"virgils": [data]}  # one Virgil's own
+            data = {"virgils": [data]}  # one Virgil's alone
         return data if isinstance(data, dict) else None

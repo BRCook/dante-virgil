@@ -3,7 +3,7 @@
 Anyone can read a Virgil's status; changing anything needs the password.
 The password is stored as a scrypt hash in the config (web_password). Logging
 in gives a session cookie that's only sent over HTTPS, can't be read by
-scripts, and is only sent by the Virgil's own pages.
+scripts, and is only sent by the Virgil's pages.
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ LEGACY = (2**14, 8, 1)
 STRONG = (2**15, 8, 3)
 _LENGTH = 32
 # How much memory checking a hash may use. Python's default (32 MiB) is just under what the next step up from
-# today's settings needs (N=2**15 with r=8), so without this, a group couldn't move to stronger hashes until every
-# member had been updated at once: a member still on the default couldn't check a password set on a newer one.
+# today's settings needs (N=2**15 with r=8). Without this, a member on the default couldn't check a password set
+# with stronger settings.
 # Hashes are still made with the settings above; this only lets every Virgil from here on check stronger ones.
 _MAX_MEMORY = 256 * 1024 * 1024
 
@@ -51,7 +51,7 @@ def hash_password(password: str, strong: bool = False) -> str:
 
 
 def weaker_than_strong(stored: str | None) -> bool:
-    """Whether a stored hash was made with less work than STRONG's, so is worth upgrading on the next login."""
+    """Whether a stored hash was made with less work than STRONG's, and is worth upgrading on the next login."""
     try:
         scheme, n, r, p, _salt, _digest = (stored or "").split("$")
         n, r, p = int(n), int(r), int(p)
@@ -127,7 +127,7 @@ class Attempts:
         return failures
 
     def _prune(self) -> None:
-        """Forget addresses with no recent wrong passwords, so the table can't grow with every address that tries."""
+        """Forget addresses with no recent wrong passwords. The table can't grow with every address that tries."""
         cutoff = self._clock() - ATTEMPT_WINDOW
         for address in [a for a, failures in self._failures.items() if not failures or failures[-1] < cutoff]:
             del self._failures[address]

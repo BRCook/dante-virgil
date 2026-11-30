@@ -6,12 +6,12 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# A user of its own, not virgild's: netaudio parses traffic from Dante devices, and brings many dependencies, so a
-# flaw in it mustn't reach Virgil's config, password hash, TLS key or root requests. It can't read any of them.
+# A separate user from virgild's: netaudio parses traffic from Dante devices, and brings many dependencies. A flaw
+# in it mustn't reach Virgil's config, password hash, TLS key or root requests, and it can't read any of them.
 User=dante-virgil-netaudio
 Group=dante-virgil-netaudio
 # Written by virgild: NETAUDIO_INTERFACE, the PTP interface the Dante devices are on. systemd reads it, as root,
-# before starting netaudio, so netaudio's user needn't be able to.
+# before starting netaudio; netaudio's user needn't be able to.
 EnvironmentFile=/run/dante-virgil/netaudio.env
 # netaudio keeps its history and caches under its home (~/.local/share/netaudio, ~/.cache/netaudio).
 Environment=HOME=/var/lib/dante-virgil-netaudio

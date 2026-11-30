@@ -1,11 +1,11 @@
-"""Automatic trim: nudging the leader's PHC rate toward the consoles' own.
+"""Automatic trim: nudging the leader's PHC rate toward the Dante devices'.
 
-Each console reports how far it has to pull its own clock to follow PTP
-(netaudio's clock_frequency_offset_parts_per_billion). Raising the leader's
-PHC rate raises that figure, so a positive average means the leader is
-running faster than the consoles would like, and the trim has to come down.
+Each Dante device reports its frequency offset: how far it adjusts its clock to
+follow PTP (netaudio's clock_frequency_offset_parts_per_billion). Raising the
+leader's PHC rate raises that figure. A positive average means the leader runs
+faster than the Dante devices would like, and the trim has to come down.
 
-The size of the response isn't known exactly, so each step only corrects a
+The size of the response isn't known exactly. Each step only corrects a
 fraction of the average, and is capped. That converges for any response up
 to several times the trim change, and settles within a few minutes.
 """
@@ -24,10 +24,9 @@ GAIN = 0.3
 DEADBAND = 200
 # The largest change in one step, in ppb.
 MAX_STEP = 100
-# Further out than FAST_BEYOND, steps may be up to FAST_STEP, so a cold start's trim settles in a quarter of an hour
-# or so rather than most of one. The final approach is still at MAX_STEP. Followers kept up with steady 0.1 ppm
-# steps at an RMS of 3 to 4 µs; auto-trim still waits for them to settle after every step, so if they can't keep up
-# with bigger ones, it simply slows down.
+# Further out than FAST_BEYOND, steps may be up to FAST_STEP: a cold start's trim settles in a quarter of an hour or
+# so. The final approach is still at MAX_STEP. Auto-trim waits for followers to settle after every step, and slows
+# down if they can't keep up.
 FAST_BEYOND = 1000
 FAST_STEP = 300
 # The trim never goes beyond this, in ppb.
@@ -131,7 +130,7 @@ def unresponsive(history: list[tuple[int, float]]) -> bool:
 
 
 # A follower whose chrony jitters more than this (RMS, ns) is still catching
-# up, so auto-trim waits for it rather than move the target again.
+# up. Auto-trim waits for it before moving the target again.
 SETTLED_RMS_NS = 20_000
 
 

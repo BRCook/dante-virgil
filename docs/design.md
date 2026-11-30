@@ -650,9 +650,7 @@ The uninstaller removes Virgil's `hostname` lines and its `dhcpcd.conf` block. I
 
 ### Switches and PTP
 
-Your network must prevent PTP from crossing the wireless bridge, but everything else should go through. That means blocking `224.0.1.129` (and `224.0.0.107`, if anything uses PTP's peer-delay mechanism). Dante's discovery and control (`224.0.0.230` to `224.0.0.233`) and its multicast audio (`239.x.x.x`) must still cross. Blocking all multicast is an easy mistake to make, and **will** break Dante.
-
-Switches between a Clock Box and its Dante devices need care with IGMP snooping, just as with a regular Dante deployment. Please familiarise yourself with multicast handling and the capabilities of your network hardware. Neither I nor Virgil will hold your hand with your infrastructure; it is the cost of using Dante.
+Your network must prevent PTP from crossing the wireless bridge, but everything else should go through. That means blocking `224.0.1.129` (and `224.0.0.107`, if anything uses PTP's peer-delay mechanism).
 
 You could always plug the PTP interface of a Clock Box directly into a Dante device. So long as the Dante device has multiple ports, you could use one for the Clock Box and the other for audio. However, if you need to serve *multiple* Dante devices with a single Clock Box, this may not work depending on whether the Dante device ports are switched or redundant. You are welcome — no, *encouraged* — to experiment.
 

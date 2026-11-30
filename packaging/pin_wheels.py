@@ -5,7 +5,7 @@
 
 Prints one line for each wheel: "name==version --hash=sha256:...", as pip's
 --require-hashes wants. The package installs Virgil's dependencies from these, with
---no-index and --find-links pointing at the folder, so nothing is fetched and every
+--no-index and --find-links pointing at the folder: nothing is fetched, and every
 file is checked. requirements.txt can't be used for that directly: netaudio comes
 from a URL there, which pip would try to fetch even with --no-index.
 """

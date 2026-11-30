@@ -851,7 +851,7 @@ def test_no_ptp_heard(tmp_path, monkeypatch):
 def test_ptp4l_without_an_address(tmp_path, monkeypatch):
     a = _watching(tmp_path, monkeypatch, addresses=())
     (warning,) = a.ptp_warnings(now=1001.0)
-    assert "enp1s0 has no IPv4 address, so ptp4l can't send PTP" in warning
+    assert "enp1s0 has no IP address: ptp4l can't send PTP" in warning
 
 
 def test_nothing_plugged_in_needs_no_warning(tmp_path, monkeypatch):
@@ -1236,8 +1236,8 @@ def test_ptpv1_stands_by_for_a_console_that_could_bridge(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("change, reason", [
     (lambda a: setattr(a.config, "ptpv1", "off"), "off in this Virgil's settings"),
-    (lambda a: setattr(a, "ptp_addresses", ()), "enp1s0 has no IPv4 address"),
-    (lambda a: setattr(a.ptp, "own_announced_at", 50.0), "this Virgil isn't serving PTPv2, so there's no clock to serve"),
+    (lambda a: setattr(a, "ptp_addresses", ()), "enp1s0 has no IP address"),
+    (lambda a: setattr(a.ptp, "own_announced_at", 50.0), "this Virgil isn't serving PTPv2"),
     (lambda a: a.ptp.devices.clear(), "no PTPv1 devices here"),
 ])
 def test_ptpv1_standing_by(tmp_path, monkeypatch, change, reason):
@@ -1347,7 +1347,7 @@ def test_lost_timestamps_move_ptpv1_to_the_kernel_for_good(tmp_path, monkeypatch
     assert a.ptpv1_server.hardware_tx and a.slots_lost is None
     asyncio.run(a.check_shared_timestamps())  # two skipped since
     assert not a.ptpv1_server.hardware_tx
-    assert "lost a transmit timestamp while ptp4l and PTPv1 shared it" in a.slots_lost
+    assert "lost a transmit timestamp while PTPv1 and PTPv2 shared it" in a.slots_lost
     assert any("lost a transmit timestamp" in w for w in a.ptp_warnings(100.0))
     saved = timestamping.load_evidence(a.timestamping_path)
     assert len(saved) == 1 and next(iter(saved.values()))["reason"] == "tx_hwtstamp_skipped rose"
@@ -1373,7 +1373,7 @@ def test_software_only_ptpv1_is_warned_about(tmp_path, monkeypatch):
     a = _ptpv1_virgil(tmp_path, monkeypatch, mode="always")
     asyncio.run(a.check_ptpv1(100.0, settle=0))
     a.ptpv1_server.timestamps = lambda: {"send": "software", "receive": "software"}
-    assert any("software timestamps only" in w for w in a.ptp_warnings(100.0))
+    assert any("is using software timestamps" in w for w in a.ptp_warnings(100.0))
 
 
 def test_ptpv1_only_serves_at_once_with_the_cards_own_mac(tmp_path, monkeypatch):

@@ -1,6 +1,6 @@
 """Each Virgil's TLS certificate, and the TLS contexts built from it.
 
-Every Virgil has its own self-signed certificate, made when it's installed.
+Every Virgil has a self-signed certificate, made when it's installed.
 Members of a group pin each other's certificates: the group port only accepts
 connections presenting a member's certificate, and only connects to one.
 """
@@ -54,7 +54,7 @@ def generate(identity: Identity, hostname: str | None = None) -> None:
             "-nodes", "-days", str(VALID_DAYS),
             "-subj", f"/CN=Virgil on {hostname}",
             "-addext", f"subjectAltName=DNS:{hostname},DNS:{hostname}.local",
-            # Not a CA, so a member's certificate can't be used to sign others.
+            # Not a CA: a member's certificate can't be used to sign others.
             "-addext", "basicConstraints=critical,CA:FALSE",
             "-addext", "keyUsage=critical,digitalSignature",
             "-addext", "extendedKeyUsage=serverAuth,clientAuth",
@@ -127,11 +127,11 @@ def group_client_context(identity: Identity, member_certs: list[str]) -> ssl.SSL
     return context
 
 
-# The web certificate: an optional certificate of the person's own, from their
-# CA or a public one, for the ports people browse to (443, and 8742 for
-# netaudio). The identity certificate above stays on the group port and on
-# 8740, where members, invites and virgilctl pin it, so importing one never
-# changes who a Virgil is to its group.
+# The web certificate: an optional certificate from the person's CA or a
+# public one, for the ports people browse to (443, and 8742 for netaudio). The
+# identity certificate above stays on the group port and on 8740, where
+# members, invites and virgilctl pin it. Importing one doesn't change who a
+# Virgil is to its group.
 
 WEB_DIR = "web"
 EXPIRY_WARNING_DAYS = 30
@@ -167,10 +167,9 @@ def _name(fields) -> str | None:
 
 def inspect(cert_path: Path) -> dict:
     """Who a certificate is for, who issued it, when it's valid, and which names it covers."""
-    # Python's standard library has no public way to read a certificate file's details; this is the helper its
-    # own tests use, and it has been there, unchanged, for many versions. Virgil only runs on the Python it was
-    # packaged for (3.13: see packaging/debian/control), and the tests cover this, so a Python without it would be
-    # caught before release; but if it ever is missing, say so plainly rather than fall over.
+    # Python's standard library has no public way to read a certificate file's details. This is the helper its
+    # tests use, unchanged for many versions; the tests here cover it on the Python Virgil is packaged for. If it's
+    # ever missing, say so plainly rather than fall over.
     try:
         decoded = ssl._ssl._test_decode_cert(str(cert_path))  # the first certificate in the file
     except AttributeError as error:

@@ -45,7 +45,7 @@ class Member:
 @dataclass
 class Removed:
     changed: float
-    fingerprint: str | None = None  # the removed Virgil's certificate's, so it can be recognised
+    fingerprint: str | None = None  # the removed Virgil's certificate's, for recognising it
     by: str | None = None  # the Virgil that removed it: itself, if it left
 
 
@@ -93,7 +93,7 @@ def create_invite(group: Group, now: float, lifetime: int = INVITE_LIFETIME) -> 
 
 def valid_invite(group: Group, secret: str, now: float) -> str | None:
     """Whether a secret matches a valid, unused and unexpired invite, without using it up: the invite's key, or
-    None. Joining checks this first, then everything else, and only then uses the invite (redeem_invite), so a join
+    None. Joining checks this first, then everything else, and only then uses the invite (redeem_invite): a join
     refused for another reason leaves the invite for another try."""
     prune_invites(group, now)
     given = _hash(secret)

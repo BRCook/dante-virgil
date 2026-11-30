@@ -4,12 +4,12 @@ Once a day (and a minute after starting, and whenever the `check_updates` settin
 turned back on), virgild asks GitHub for Virgil's latest release. If it's newer than
 the version running, the web UI and `virgilctl status` say so, with a link to its
 release notes. Nothing is downloaded or installed: when to update a Clock Box is
-always a person's choice, never Virgil's, since even an update that only restarts
+always a person's choice, never Virgil's: even an update that only restarts
 virgild shouldn't arrive in the middle of a show by itself.
 
-Clock Boxes often run without internet access, so a check that can't reach GitHub
+Clock Boxes often run without internet access. A check that can't reach GitHub
 just tries again the next day, quietly: it's not an alert. GitHub's "latest release"
-leaves out drafts and pre-releases, so only real releases are offered.
+leaves out drafts and pre-releases: only real releases are offered.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def parse_version(text: Any) -> tuple[int, ...] | None:
 
 def newer(latest: str, running: str) -> bool:
     """Whether a release is newer than the version running. Anything that isn't a plain version (a development
-    copy's "unknown", say) is never called out of date, rather than nagging about it."""
+    copy's "unknown", say) is never called out of date."""
     theirs, ours = parse_version(latest), parse_version(running)
     if theirs is None or ours is None:
         return False

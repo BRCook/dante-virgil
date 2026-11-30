@@ -1,6 +1,6 @@
 """The last few minutes of everything worth graphing, kept in memory.
 
-virgild samples once a second: clock offsets (its own and its members', from
+virgild samples once a second: clock offsets (its and its members', from
 heartbeats), the consoles' clocks, receive latency and late packets, the trim,
 and the link's round trip and jitter. Nothing is written to disk; restarting
 virgild starts the graphs afresh.
@@ -71,7 +71,7 @@ def summary(chart: str, key: str, points: list[tuple[float, float]]) -> dict[str
     if chart in ("rtt", "jitter"):
         return {"kind": "max", "value": max(values)}
     if chart == "late":
-        # Each reading is a rate since the reading before, so the count is each rate times its interval.
+        # Each reading is a rate since the reading before. The count is each rate times its interval.
         total = sum(rate * (t - before) for (before, _), (t, rate) in zip(points, points[1:]) if 0 < t - before <= 60)
         return {"kind": "total", "value": total}
     if chart in ("console", "trim"):

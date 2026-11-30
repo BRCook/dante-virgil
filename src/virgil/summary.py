@@ -13,11 +13,10 @@ Worked out when a session stops, from every reading in the session's folder:
 Each measurement gets its count, minimum, maximum, mean, median, standard deviation
 and 1st, 5th, 95th and 99th percentiles; late packets also get their total. The
 result is written as summary.json (for tools) and summary.html (to read, in any
-browser), into the session's folder, so they travel inside the log.
+browser), into the session's folder, travelling inside the log.
 
-Run as `python -m virgil.summary <folder>`, which is how a session runs it: in its
-own process, at the lowest CPU and disk priority, since a long session takes a
-while to read.
+Run as `python -m virgil.summary <folder>`, which is how a session runs it: in a
+separate process, at the lowest CPU and disk priority.
 """
 
 from __future__ import annotations
@@ -76,7 +75,7 @@ def statistics_of(values: list[float]) -> dict[str, float] | None:
 
 def _graph_series(folder: Path) -> dict[str, dict[str, Any]]:
     """Every graphed series, with each reading once. The logged windows overlap (40 seconds, every 30), and their
-    times are relative to when each was logged, rounded, so the same reading can differ slightly between two windows:
+    times are relative to when each was logged, rounded, and the same reading can differ slightly between two windows:
     each window contributes only what's newer than the end of the one before."""
     series: dict[str, dict[str, Any]] = {}
     previous = -math.inf
@@ -99,7 +98,7 @@ def _graph_series(folder: Path) -> dict[str, dict[str, Any]]:
 
 
 def _late_total(points: list[tuple[float, float]]) -> float:
-    """Each late-packet reading is a rate since the reading before, so the count is each rate times its interval."""
+    """Each late-packet reading is a rate since the reading before. The count is each rate times its interval."""
     return sum(rate * (t - before) for (before, _), (t, rate) in zip(points, points[1:]) if 0 < t - before <= 60)
 
 
@@ -192,7 +191,7 @@ def summarise(folder: Path) -> dict[str, Any]:
 # Reading it: the same statistics, in units a person reads.
 
 def _scale(unit: str | None, typical: float) -> tuple[float, str]:
-    """A unit that suits the typical value (the median), so one outlier can't put a row in different units from
+    """A unit that suits the typical value (the median): one outlier can't put a row in different units from
     its neighbours: 786 ms of a reboot still reads as 786,000 µs beside rows of a few hundred µs."""
     if unit in UNIT_SCALES:
         for divisor, name in UNIT_SCALES[unit]:
@@ -224,7 +223,7 @@ SECTIONS = (("Dante devices", ("latency", "late", "console")), ("Ping", ("rtt", 
 
 
 def _subject(key: str) -> str:
-    """What a series is about: the device, pair or Virgil after its chart's prefix, so its rows group together."""
+    """What a series is about: the device, pair or Virgil after its chart's prefix. Its rows group together."""
     return key.split("/", 1)[1] if "/" in key else key
 
 
@@ -272,7 +271,7 @@ def layout(summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
             elif m["key"].startswith("latency/") and _subject(m["key"]) in settings:
                 note = f"setting {settings[_subject(m['key'])]['median'] / 1e6:g} ms"
             # Within a group: each pair's (or device's) rows together, in the charts' order, worst flow first, and
-            # the clock's own figures in CLOCK_NAMES' order.
+            # the clock's figures in CLOCK_NAMES' order.
             subject = _subject(m["key"]).removesuffix("/dante")
             field = list(CLOCK_NAMES).index(subject.rsplit("/", 1)[1]) if m["chart"] == "clock" else 0
             if m["chart"] == "clock":

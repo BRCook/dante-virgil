@@ -24,7 +24,7 @@ def test_descriptions():
         "4 transmit timestamp slots (probed), but sharing lost timestamps under test")
     assert timestamping.Slots(0, "probe", shareable=False).describe() == "No hardware transmit timestamps (probed)"
     assert timestamping.Slots(1, "evidence").describe() == "1 transmit timestamp slot (seen losing timestamps)"
-    assert timestamping.Slots(None, "unknown").describe() == "Transmit timestamp slots unknown, so treated as 1"
+    assert timestamping.Slots(None, "unknown").describe() == "Transmit timestamp slots unknown (treated as 1)"
 
 
 def test_evidence_survives_for_that_card_driver_and_kernel(tmp_path):

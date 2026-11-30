@@ -1,10 +1,10 @@
 """Keeping every member's list of the group in step.
 
-Each Virgil keeps its own list of the group's members, with their certificates.
+Each Virgil keeps a list of the group's members, with their certificates.
 Every entry records when it last changed: a member (with its name and
 certificate) or a removal (with the removed Virgil's certificate fingerprint).
 Two lists are merged by keeping, for each Virgil, whichever entry changed most
-recently, so a removal beats the earlier joining, and re-inviting a removed
+recently: a removal beats the earlier joining, and re-inviting a removed
 Virgil beats its removal. Clock Boxes all keep the same time, which is what
 makes "most recently" reliable here. If a member and a removal changed at the
 same moment, the removal wins.

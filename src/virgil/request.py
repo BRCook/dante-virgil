@@ -1,7 +1,7 @@
 """The timing request: everything the daemon asks root to set up, and nothing more.
 
 The daemon runs as an unprivileged user and writes this file. virgil-root runs
-as root and reads it, so every field is validated strictly here, and anything
+as root and reads it. Every field is validated strictly here, and anything
 that can be worked out from the hardware (the PHC, the driver) is never taken
 from the request at all.
 """
@@ -24,7 +24,7 @@ MAX_TRIM_PPB = 1_000_000
 
 # An interface name, checked with fullmatch() or match(). Two things matter here, since virgil-root puts these
 # names into config files and command lines as root:
-# - it ends with \Z, not $: in Python, $ also matches just before a final newline, so "eth0\n" used to pass;
+# - it ends with \Z, not $: in Python, $ also matches just before a final newline, and would let "eth0\n" pass;
 # - it can't start with "-", which a command such as ifup would read as an option ("-a": every interface).
 INTERFACE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}\Z")
 
@@ -146,7 +146,7 @@ def from_json(text: str | bytes) -> TimingRequest:
         # IPv4 only, and deliberately so. Virgil only ever uses IPv4 (discovery, heartbeats and PTP are all
         # IPv4), and Python accepts an IPv6 address with a scope ID ("fe80::1%eth0") in which the scope can be
         # any text at all, newlines included. That text went straight into chrony.conf, which root's chronyd
-        # reads, so a request could add chrony directives of its own. An IPv4 address is only digits and dots.
+        # reads, and a request could add chrony directives. An IPv4 address is only digits and dots.
         try:
             leader = str(ipaddress.IPv4Address(leader))
         except ValueError as error:

@@ -75,7 +75,7 @@ def test_software_timestamping_is_warned_about_for_as_long_as_it_lasts(tmp_path)
     a = Daemon(paths["A"], identities["A"])
     a.config.ptp_interface = "enp5s0"
     a.ptp_timestamping = lambda now: Timestamping.SOFTWARE
-    assert any("only has software timestamping" in w for w in a.ptp_warnings(100.0))
+    assert any("only supports software timestamping" in w for w in a.ptp_warnings(100.0))
     a.ptp_timestamping = lambda now: Timestamping.HARDWARE
     assert not any("software timestamping" in w for w in a.ptp_warnings(100.0))
 

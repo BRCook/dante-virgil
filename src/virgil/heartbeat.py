@@ -52,13 +52,13 @@ class Heartbeat:
     recording: dict[str, Any] | None = None
     # Which PTP versions this Virgil is serving, and why it is or isn't serving PTPv1.
     serving: dict[str, Any] | None = None
-    # Its own consoles' enforce settings, by MAC address, so every page can show and change them.
+    # Its Dante devices' enforce settings, by MAC address, for every page to show and change.
     device_settings: dict[str, dict[str, bool]] = field(default_factory=dict)
-    # A digest of its member list: a member whose own differs fetches this one, and merges it.
+    # A digest of its member list: a member whose list differs fetches this one, and merges it.
     members_digest: str | None = None
     # The settings every member shares, each with when it was changed (see virgil.shared).
     shared_settings: dict | None = None
-    # Its PTP interface's address, so members can ping it across the Dante network.
+    # Its PTP interface's address, for members to ping across the Dante network.
     ptp_address: str | None = None
 
     def encode(self) -> dict[str, Any]:

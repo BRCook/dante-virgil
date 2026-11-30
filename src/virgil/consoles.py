@@ -64,10 +64,10 @@ class DanteDevice:
     clock_offset_ppb: int | None
     # AES67 mode as configured; it may only take effect after the device restarts.
     aes67_configured: bool | None = None
-    # The device's own view of its clock: the PTPv2 grandmaster it follows, and its servo.
+    # The device's view of its clock: the PTPv2 grandmaster it follows, and its servo.
     grandmaster: str | None = None
     servo: str | None = None
-    # The device's own PTPv2 identity: a device whose grandmaster is itself has made itself one.
+    # The device's PTPv2 identity. A device whose grandmaster is itself has made itself one.
     identity: str | None = None
     # Receive figures, from netaudio's diagnostics: the worst flow's latency, the late
     # packets counted across all flows, and the latency the device is set to.
@@ -75,7 +75,7 @@ class DanteDevice:
     latency_average_ns: float | None = None
     late_packets: int | None = None
     latency_setting_ns: int | None = None
-    # What it's doing on each version, from its own port records: "following", "leading", "bridging"
+    # What it's doing on each version, from its port records: "following", "leading", "bridging"
     # (leading PTPv1 with this Virgil as grandmaster, from PTPv2), "passive", "listening" or "off".
     v1: str | None = None
     v2: str | None = None
@@ -188,7 +188,7 @@ def _wall_clock(value: Any) -> float | None:
 def latency_history(diagnostics: Any) -> list[tuple[float, float, float]]:
     """Each moment in a device's latency history: (Unix time, worst, average) across its flows.
 
-    netaudio times its history in seconds since its own daemon started, not by
+    netaudio times its history in seconds since it started, not by
     any clock Virgil can read. Each flow's current sample carries both that
     time and the wall-clock time of the same moment, which places every point
     in its history exactly. netaudio observes a device's flows together, so
@@ -317,7 +317,7 @@ class Consoles:
     clock: Callable[[], float] = time.monotonic
     # The PTP clock identity PTP watching has seen from an address, if any.
     clock_identity: Callable[[str], str | None] = lambda address: None
-    # This Virgil's own grandmaster identity, and the other members' (identity to name).
+    # This Virgil's grandmaster identity, and the other members' (identity to name).
     own_identity: Callable[[], str | None] = lambda: None
     member_identities: Callable[[], dict[str, str]] = dict
     # Whether this Virgil serves PTPv2: in the "only" PTPv1 mode it doesn't, which changes the warnings.
@@ -325,7 +325,7 @@ class Consoles:
     # Given each device's new latency history, (Unix time, worst, average), for the graphs.
     on_latency_history: Callable[[DanteDevice, list[tuple[float, float, float]]], None] = lambda device, points: None
     _history_seen: dict[str, float] = field(default_factory=dict)
-    # Counts successful polls, so the graphs record each reading once.
+    # Counts successful polls. The graphs record each reading once.
     polls: int = 0
     devices: dict[str, DanteDevice] = field(default_factory=dict)
     diagnostics: dict[str, Any] = field(default_factory=dict)
@@ -339,14 +339,14 @@ class Consoles:
             data = await self.client.devices()
         except (aiohttp.ClientError, TimeoutError, OSError, ValueError) as error:
             if self.reachable is not False:
-                log.warning("Can't reach netaudio's daemon: %s", error or type(error).__name__)
+                log.warning("Can't reach netaudio: %s", error or type(error).__name__)
             self.reachable = False
             # Old readings would look like consoles that have stopped changing; drop them.
             self.devices = {}
             self.diagnostics = {}
             return
         if self.reachable is not True:
-            log.info("Connected to netaudio's daemon")
+            log.info("Connected to netaudio")
         self.reachable = True
         self.polls += 1
 
@@ -362,7 +362,7 @@ class Consoles:
 
             if device.v1 == "leading" and device.v1_grandmaster and device.v1_grandmaster == mac_of_identity(own):
                 device.v1 = "bridging"
-            # The device's own word is best; the Delay Requests PTP watching hears are the fallback.
+            # What the device reports is best; the Delay Requests PTP watching hears are the fallback.
             if device.grandmaster is not None and own is not None and device.v2 != "passive":
                 device.follows_this_virgil = device.grandmaster == own
             elif device.v1 == "following" and device.v1_grandmaster and own is not None:
@@ -437,15 +437,15 @@ class Consoles:
         if not self.serving_ptpv2():
             # PTPv1 only: PTPv2 being off is the point, and a device with it on has nothing to follow.
             if device.ptpv2 or device.aes67:
-                return [f"{device.name} has PTPv2 on, but this Virgil only serves PTPv1, so it may make itself the "
-                        "PTPv2 grandmaster. Turn PTPv2 off on it, or serve PTPv2 too"]
+                return [f"{device.name} has PTPv2 on, but this Virgil only serves PTPv1. {device.name} may become the "
+                        f"PTPv2 grandmaster. Turn PTPv2 off on {device.name}, or serve PTPv2 from this Virgil."]
             since = self._ptpv2_since.setdefault(device.address, now)
             if now - since >= FOLLOW_GRACE and not device.follows_this_virgil:
                 return [f"{device.name} isn't following this Virgil's PTPv1"]
             return []
         if device.ptpv2 is False and device.aes67 is not True:
             self._ptpv2_since.pop(device.address, None)
-            return [f"{device.name} has PTPv2 off, so it can't follow this Virgil"]
+            return [f"{device.name} has PTPv2 off and can't follow this Virgil"]
         if not (device.ptpv2 or device.aes67):
             return []
         since = self._ptpv2_since.setdefault(device.address, now)
@@ -454,9 +454,7 @@ class Consoles:
         if not device.follows_this_virgil:
             own = self.own_identity()
             if device.grandmaster is not None and device.grandmaster == device.identity:
-                return [f"{device.name} isn't hearing this Virgil's grandmaster, and has made itself one. "
-                        "Check the switch's multicast settings (IGMP snooping, a querier, and any rule "
-                        "blocking 224.0.1.129), and that its PTP port can reach this Virgil"]
+                return [f"{device.name} has made itself a grandmaster. It must not be able to hear this Virgil."]
             if device.grandmaster is not None and own is not None and device.grandmaster != own:
                 other = self.member_identities().get(device.grandmaster)
                 source = f"{other}'s grandmaster" if other else f"another grandmaster ({device.grandmaster})"

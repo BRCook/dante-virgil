@@ -1,10 +1,10 @@
 """Two small servers alongside the web UI.
 
-- A plain-HTTP server on port 80 that redirects to HTTPS, so typing a Virgil's
+- A plain-HTTP server on port 80 that redirects to HTTPS. Typing a Virgil's
   address into a browser works.
-- netaudio's web UI on its own HTTPS port, passed through to netaudio's daemon
-  on loopback. netaudio's daemon treats loopback callers as its owner, with
-  full control over the consoles, so this is behind Virgil's login: the
+- netaudio's web UI on a separate HTTPS port, passed through to netaudio on
+  loopback. netaudio treats loopback callers as its owner, with full control
+  over the Dante devices. This is behind Virgil's login: the
   session cookie a browser gets from Virgil's page is sent to every port on
   the same host. Since the cookie alone lets a request through, requests that
   another site's page made are refused (see from_elsewhere).
@@ -52,8 +52,8 @@ def _login_page(request: web.Request) -> web.Response:
     page = (
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'>"
         "<title>Log in to Virgil</title><body style='font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;"
-        "padding:0 1rem'><h1>Log in to Virgil first</h1><p>netaudio can change the consoles' settings, so it's "
-        "behind Virgil's password.</p>"
+        "padding:0 1rem'><h1>Log in to Virgil first</h1><p>netaudio can change Dante devices' settings. Log in to "
+        "Virgil to use it.</p>"
         f"<p><a href='https://{host}/'>Open Virgil and log in</a>, then come back here.</p></body>"
     )
     return web.Response(text=page, content_type="text/html", status=401)
@@ -65,13 +65,13 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 def from_elsewhere(request: web.Request) -> bool:
     """Whether another origin's page made this request, using the browser's cookie behind the person's back.
 
-    Virgil's own API asks for a header that only its own page can send. netaudio's page can't be asked for
+    Virgil's API asks for a header that only Virgil's page can send. netaudio's page can't be asked for
     that, and the session cookie's SameSite setting only keeps out other *sites*: a page on another port of
     this host, or on a neighbouring host name under the same domain, counts as the same site, and its requests
     carry the cookie. So this checks what the browser itself says about where a request came from:
 
-    - Sec-Fetch-Site (every current browser sends it): "same-origin" is netaudio's own page, and "none" is the
-      person's own doing (typing the address, a bookmark). Anything else is another origin's page, which may
+    - Sec-Fetch-Site (every current browser sends it): "same-origin" is netaudio's page, and "none" is the
+      person's doing (typing the address, a bookmark). Anything else is another origin's page, which may
       only open netaudio's page, as the link on Virgil's page does (a GET that navigates), and nothing more.
     - Origin, for browsers without Sec-Fetch-Site: on anything that could change something, it must be this
       very host and port.
@@ -107,7 +107,7 @@ def netaudio_app(logged_in: Callable[[str | None], bool], upstream: str = NETAUD
         if from_elsewhere(request):
             log.warning("Refused a request for netaudio's %s that another page made (%s)", request.path,
                         request.headers.get("Origin") or request.headers.get("Sec-Fetch-Site"))
-            return web.Response(text="Refused: this request didn't come from netaudio's own page.", status=403)
+            return web.Response(text="Refused: this request didn't come from netaudio's page.", status=403)
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP and k.lower() != "cookie"}
         headers["X-Forwarded-Proto"] = "https"
         body = await request.read() if request.can_read_body else None
@@ -116,8 +116,8 @@ def netaudio_app(logged_in: Callable[[str | None], bool], upstream: str = NETAUD
                                             allow_redirects=False)
             reply = await reply_context.__aenter__()
         except (aiohttp.ClientConnectionError, TimeoutError) as error:
-            log.warning("Couldn't reach netaudio's daemon for %s: %s", request.path, error)
-            return web.Response(text="netaudio's daemon isn't running on this Virgil.", status=502)
+            log.warning("Couldn't reach netaudio for %s: %s", request.path, error)
+            return web.Response(text="netaudio isn't running on this Virgil.", status=502)
         try:
             response = web.StreamResponse(status=reply.status, reason=reply.reason)
             for key, value in reply.headers.items():
@@ -131,7 +131,7 @@ def netaudio_app(logged_in: Callable[[str | None], bool], upstream: str = NETAUD
             except (ConnectionResetError, aiohttp.ClientConnectionResetError):
                 pass  # The browser went away, such as by closing a live event stream. Nothing to report.
             except (aiohttp.ClientPayloadError, aiohttp.ClientConnectionError) as error:
-                log.info("netaudio's daemon stopped mid-reply for %s: %s", request.path, error)
+                log.info("netaudio stopped mid-reply for %s: %s", request.path, error)
             return response
         finally:
             await reply_context.__aexit__(None, None, None)

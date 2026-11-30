@@ -2,7 +2,7 @@
 
 The new Virgil connects to the inviting Virgil's public port, checks its
 certificate against the fingerprint in the token, and sends the invite's
-secret along with its own certificate. The inviting Virgil checks the secret,
+secret along with its certificate. The inviting Virgil checks the secret,
 adds the new Virgil as a member, and replies with the member list.
 """
 
@@ -32,7 +32,7 @@ class JoinError(Exception):
 
 
 def join_request(config: Config, cert: str, secret: str) -> dict[str, str]:
-    # The version, so a group can refuse a Virgil too old for its features (see virgil.features).
+    # The version: a group refuses a Virgil too old for its features (see virgil.features).
     return {"secret": secret, "id": config.id, "name": config.name, "cert": cert, "version": __version__}
 
 
@@ -55,7 +55,7 @@ def handle_join(config: Config, body: Any, now: float) -> dict[str, Any]:
         raise JoinError(400, "bad certificate") from error
 
     # Check the secret before revealing anything else about the group, but only use the invite up once everything
-    # else has passed, so a join refused for another reason (an ID already taken, a Virgil too old) can try again.
+    # else has passed. A join refused for another reason (an ID already taken, a Virgil too old) can try again.
     if valid_invite(config.group, secret, now) is None:
         raise JoinError(403, "that invite isn't valid, has been used, or has expired")
 
@@ -67,13 +67,13 @@ def handle_join(config: Config, body: Any, now: float) -> dict[str, Any]:
     if missing:
         names = " and ".join(features.LABELS[f] for f in missing)
         raise JoinError(409, f"this group uses {names}, which this Virgil ({version or 'an older version'}) "
-                             "doesn't support: update it, then join")
+                             "doesn't support. Update this Virgil, then try joining again.")
     redeem_invite(config.group, secret, now)
     # Joining now beats any earlier removal of the same Virgil (see virgil.membership). "Now" alone isn't enough
     # for that: a removal stamped while the group's clock was ahead (before its time was corrected) is later
-    # than now, and every other member still holds it, so their lists would have removed the newcomer again
-    # the moment they were merged. So, as with every other change the group shares, this one is stamped later
-    # than whatever it replaces (see shared.next_stamp).
+    # than now, and every other member still holds it: their lists would remove the newcomer again on merging.
+    # As with every other change the group shares, this one is stamped later than whatever it replaces (see
+    # shared.next_stamp).
     earlier = [entry.changed for entry in (existing, config.group.removed.get(virgil_id)) if entry is not None]
     config.group.members[virgil_id] = Member(name, cert, shared.next_stamp(max(earlier, default=0.0), now))
     config.group.removed.pop(virgil_id, None)

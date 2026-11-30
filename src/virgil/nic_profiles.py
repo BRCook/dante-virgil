@@ -36,7 +36,7 @@ PROFILES: dict[str, NicProfile] = {
             status=ProfileStatus.TESTED,
             notes=(
                 "Works with the defaults. The receive filter only supports "
-                "'none' and 'all', so use 'hwstamp_ctl -r 1' if it is ever needed."
+                "'none' and 'all': use 'hwstamp_ctl -r 1' if needed."
             ),
         ),
         NicProfile(
@@ -44,9 +44,9 @@ PROFILES: dict[str, NicProfile] = {
             description="Realtek RTL8126",
             status=ProfileStatus.TESTED,
             notes=(
-                "Needs the hardware timestamping patch from wireless-dante. "
-                "hwstamp_ctl must run before the PHC runs. It has one transmit "
-                "timestamp slot, so only one PTP process can use it."
+                "Needs the hardware timestamping patch from wireless-dante. Its PHC "
+                "only runs once hwstamp_ctl has turned hardware timestamping on. It "
+                "has one transmit timestamp slot: only one PTP process can use it."
             ),
             # Transmit timestamps on, receive filter HWTSTAMP_FILTER_PTP_V2_EVENT.
             hwstamp_ctl_args=("-t", "1", "-r", "12"),

@@ -2,7 +2,7 @@
 
 asyncio itself only keeps a weak reference to a task. One that nothing else holds on to can be garbage-collected
 while it's still running, and if it fails, the error is only reported (if at all) when the task is thrown away,
-long after the fact. spawn() keeps every task it starts until it finishes, and logs a failure as it happens, so a
+long after the fact. spawn() keeps every task it starts until it finishes, and logs a failure as it happens. A
 background job that dies (the pings, say) says so in the journal instead of just stopping.
 """
 

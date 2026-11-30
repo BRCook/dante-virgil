@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Check that pyproject.toml, uv.lock and requirements.txt agree, so nothing stale gets installed.
+"""Check that pyproject.toml, uv.lock and requirements.txt agree, and nothing stale gets installed.
 
 The chain: pyproject.toml lists Virgil's dependencies; `uv lock` resolves them into uv.lock (recording the list
 it was made from); `uv export` writes uv.lock's packages into requirements.txt, which is all install.sh reads.
 A missed step anywhere shows up here as a disagreement, with the command that fixes it.
 
-The build tools have a chain of their own: pyproject.toml's [build-system] pins the build backend's version,
+The build tools have a separate chain: pyproject.toml's [build-system] pins the build backend's version,
 build-requirements.in names the same, and build-requirements.txt pins it and its dependencies with hashes, so
 building Virgil never fetches a build tool unchecked.
 
-Uses only Python's standard library, so install.sh can run it on a Clock Box. The test suite runs it too.
+Uses only Python's standard library: install.sh runs it on a Clock Box. The test suite runs it too.
 """
 
 import re

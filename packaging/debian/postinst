@@ -1,13 +1,13 @@
 #!/bin/sh
 # Install or upgrade Virgil: what install.sh does from a git checkout, done the package's way. Only virgild
-# (and netaudio's daemon, when netaudio changes) is restarted: never the timing services, so audio carries on.
+# (and netaudio, when netaudio changes) is restarted: never the timing services, and audio carries on.
 set -e
 
 PREFIX=/opt/dante-virgil
 VENV=$PREFIX/venv
 WHEELS=$PREFIX/wheels
 SERVICE_USER=dante-virgil
-# netaudio runs as a user of its own, which can't read Virgil's config or keys (see dante-virgil-netaudio.service).
+# netaudio runs as a separate user, which can't read Virgil's config or keys (see dante-virgil-netaudio.service).
 NETAUDIO_USER=dante-virgil-netaudio
 NETAUDIO_STATE=/var/lib/dante-virgil-netaudio
 CONFIG_DIR=/etc/dante-virgil
@@ -78,14 +78,12 @@ if [ ! -e "$CONFIG_DIR/virgil.toml" ]; then
     runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" config init
 fi
 # From here on, everything in $CONFIG_DIR is done as $SERVICE_USER, never as root. The directory belongs to that
-# user, and root working in a directory someone else owns can be misdirected with a symlink: the chmod and chown
-# that used to follow here (on tls, tls/cert.pem and tls/key.pem) would have changed whatever those names had been
-# pointed at. Made by the service user, the certificate and key are already its own, with the right permissions
-# (see virgil.tls.generate), so there's nothing left for root to adjust.
+# user, and root working in a directory someone else owns can be misdirected with a symlink. Made by the service
+# user, the certificate and key already belong to it, with the right permissions (see virgil.tls.generate).
 runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" tls init
 
 # Before Virgil 2.0, netaudio ran as $SERVICE_USER, keeping its history and caches in that user's folder. Move
-# them to its own, with it stopped, since its history is in SQLite databases it may be writing.
+# them to its folder, with it stopped: its history is in SQLite databases it may be writing.
 old_home=/var/lib/dante-virgil
 if [ ! -e "$NETAUDIO_STATE/.local/share/netaudio" ] && { [ -e "$old_home/.local/share/netaudio" ] || \
         [ -e "$old_home/.cache/netaudio" ] || [ -e "$old_home/.config/netaudio" ]; }; then
@@ -126,7 +124,7 @@ fi
 if ! grep -q '^ptp_interface' "$CONFIG_DIR/virgil.toml"; then
     cat << MESSAGE
 
-Virgil is installed. Next, choose the interface that faces the console:
+Virgil is installed. Next, choose the interface that faces the Dante devices:
 
   virgilctl interfaces
   sudo virgilctl config set ptp_interface <name>

@@ -32,9 +32,7 @@ from pathlib import Path
 from virgil.files import atomic_write
 
 EVIDENCE_PATH = Path("/var/lib/dante-virgil/timestamping.json")
-# Written by virgil-root, as root, so it lives in a directory only root can write (see save_probe). It used to sit
-# beside the evidence, in /var/lib/dante-virgil, which belongs to the dante-virgil user: root writing there could
-# be steered, with a symlink, into overwriting any file on the machine.
+# Written by virgil-root, as root, in a directory only root can write (see save_probe).
 PROBE_PATH = Path("/var/lib/dante-virgil-root/timestamping-probe.json")
 # Where the probe results were kept up to Virgil 1.1.0. Only ever read, and only by virgild (see slots_for), so
 # an updated Clock Box still knows its card's slots until the next setup from scratch probes it again.
@@ -83,7 +81,7 @@ class Slots:
 
     def describe(self) -> str:
         if self.count is None:
-            return "Transmit timestamp slots unknown, so treated as 1"
+            return "Transmit timestamp slots unknown (treated as 1)"
         if self.count == 0:
             return "No hardware transmit timestamps (probed)"
         if self.source == "probe" and self.count >= 2 and self.shareable is not None:
@@ -158,13 +156,13 @@ def _only_root_writes(folder: Path) -> None:
     Root must never create or replace a file in a directory an unprivileged user owns: that user can leave a
     symlink where root is about to write, and root's write then lands wherever the symlink points. So the
     directory has to be a real directory (not a symlink to one), owned by root, and writable by nobody else.
-    Run as anyone else (virgild never writes probes; the tests do), there's no privilege to borrow, so no check.
+    Run as anyone else (virgild never writes probes; the tests do), there's no privilege to borrow, and no check.
     """
     if os.geteuid() != 0:
         return
     info = os.lstat(folder)
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-        raise PermissionError(f"{folder} isn't a directory that only root can write, so nothing is written there")
+        raise PermissionError(f"{folder} isn't a directory only root can write to. Nothing is written there.")
 
 
 def save_probe(key: str, result: dict, path: Path = PROBE_PATH) -> None:
@@ -187,8 +185,8 @@ def slots_for(interface: str, driver: str | None, release: str | None = None,
         return Slots(1, "evidence")
     probed = load_probes(probe_path).get(key)
     if probed is None and probe_path == PROBE_PATH:
-        # Probed by Virgil 1.1.0 or earlier, and not again since. virgild can write this old file itself, so it's
-        # only used here, for what virgild believes about its own card; virgil-root never reads it.
+        # Probed by Virgil 1.1.0 or earlier, and not again since. virgild can write this old file itself. It's
+        # only used here, for what virgild believes about its NIC; virgil-root never reads it.
         probed = load_probes(LEGACY_PROBE_PATH).get(key)
     if isinstance(probed, dict):
         if not probed.get("hardware"):

@@ -1,6 +1,6 @@
 """What a group can switch on, when its members may run different versions.
 
-Clock Boxes are updated one at a time, so for a while a group can hold members on
+Clock Boxes are updated one at a time, and for a while a group can hold members on
 different versions. Some features break a group in that state: a follower that
 requires an NTP key can't sync to a leader without one, and a member on an older
 version can't check a password hashed with stronger settings. So such a feature is

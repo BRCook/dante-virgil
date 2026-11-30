@@ -4,7 +4,7 @@ Most Dante devices follow PTPv1, led on each side by a device that bridges
 Virgil's PTPv2 into it, such as a console with PTPv2 on. A side without one
 would free-run. So Virgil can lead PTPv1 itself, as the same clock it serves
 over PTPv2: the NIC's hardware timestamps are PHC time, which is what ptp4l
-serves, so the two agree exactly.
+serves: the two agree exactly.
 
 It announces PTP_EXT_SYNC, preferred and stratum 1, which Dante devices choose
 over each other, and names this Virgil's MAC as grandmaster, which is how a
@@ -193,7 +193,7 @@ class Server:
     async def _sent_at(self) -> tuple[Stamp | None, str]:
         """When the last Sync really left: the NIC's time if it gives one within 20 ms, else the kernel's.
 
-        Without hardware transmit timestamps, the kernel's is all that's coming, so there's no point waiting
+        Without hardware transmit timestamps, the kernel's is all that's coming. There's no point waiting
         for more once it's here (every Follow-Up would be late by the wait).
         """
         best, kind = None, "none"

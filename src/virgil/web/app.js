@@ -10,7 +10,7 @@ let status = null;
 let session = { logged_in: false, password_set: false };
 let replaying = null;  // a saved log being replayed (see replay.js): the page shows its moment, not live
 let lastInvite = null;
-// What's been typed into each text field, so a refresh never throws it away.
+// What's been typed into each text field. A refresh keeps it.
 const drafts = {};
 let accountShown = null;
 
@@ -129,7 +129,7 @@ function renderAccount() {
   const canChange = session.logged_in;
   if (!session.password_set) {
     return replace("account", el("span", { class: "hint" },
-      "Read-only. To make changes here, run: sudo virgilctl password"));
+      "Read-only until a password is set using sudo virgilctl password"));
   }
   if (canChange) {
     return replace("account", el("button", { onclick: logout }, "Log out"));
@@ -162,16 +162,16 @@ function collectWarnings() {
   for (const w of ptp.warnings || []) warnings.push({ text: w, fault: true });
   for (const d of status.dante_devices || []) for (const w of d.warnings || []) warnings.push({ text: w });
   const cert = status.web_certificate;
-  if (cert && cert.days_left <= 0) warnings.push({ text: "The web certificate has expired, so browsers will warn", fault: true });
+  if (cert && cert.days_left <= 0) warnings.push({ text: "The web certificate has expired", fault: true });
   else if (cert && cert.days_left < 30) warnings.push({ text: `The web certificate expires in ${Math.floor(cert.days_left)} days` });
   const auto = status.auto_trim || {};
   if (auto.paused) warnings.push({ text: `Auto-trim paused: ${auto.paused}. It resumes within 10 minutes.` });
   const na = status.netaudio;
   if (na && na.interface && ptp.interface && na.interface !== ptp.interface) {
-    warnings.push({ text: `netaudio is running on ${na.interface} until ${ptp.interface} has an address, so it can't see the Dante devices` });
+    warnings.push({ text: `netaudio is running on ${na.interface} because ${ptp.interface} does not have an address. Until ${ptp.interface} has an address, netaudio cannot see Dante devices.` });
   }
   if (status.netaudio && status.netaudio.running && status.netaudio.reachable === false) {
-    warnings.push({ text: "Can't reach netaudio's daemon, so Dante devices aren't being monitored" });
+    warnings.push({ text: "netaudio is unreachable. Dante devices are not being monitored." });
   }
   for (const m of (status.group || {}).members || []) {
     if (m.heard_ago === null || m.heard_ago > QUIET_AFTER) warnings.push({ text: `${m.name} isn't being heard from`, fault: true });
@@ -205,9 +205,8 @@ function deviceBadges(d) {
     [1, 2].map((n) => badge(n, look(d[`v${n}`]), `PTPv${n}: ${STATE_WORDS[d[`v${n}`]] || d[`v${n}`] || "unknown"}`)));
 }
 
-// A console pulling its clock further than this gets an amber dot. Two consoles' own crystals can differ by a few
-// ppm, so trim can't bring both near zero: the Wings sat at +2 and -2 ppm for hours, perfectly happy. Pulling around
-// 20 ppm is where the prototype's consoles started losing lock.
+// A Dante device with a frequency offset beyond this gets an amber dot. Two devices' crystals can differ by a few
+// ppm, and trim can't bring both near zero.
 const PULL_WARNING_PPB = 10000;
 
 function consoleRows(devices) {
@@ -315,7 +314,7 @@ function renderThisVirgil() {
   const actions = el("div", { class: "row" });
   const netaudio = status.netaudio;
   if (netaudio && netaudio.ui_port) {
-    // netaudio's UI only listens on the management interface, so link to that address.
+    // netaudio's UI only listens on the management interface: link to that address.
     const mgmt = status.addresses || [];
     const host = mgmt.includes(location.hostname) || !mgmt.length ? location.hostname : mgmt[0];
     actions.append(el("a", { class: "button", href: `https://${host}:${netaudio.ui_port}/`,
@@ -354,8 +353,7 @@ function renderThisVirgil() {
           event.target.checked ? "Auto-trim on" : "Auto-trim off") }),
       "Adjust automatically")));
   if (status.group) {
-    parts.push(el("p", { class: "hint" }, "Adjusting automatically is a group setting: changing it here changes it on "
-      + "every Virgil in the group, since leadership can move."));
+    parts.push(el("p", { class: "hint" }, "Automatic adjustment is shared by every Virgil in the group."));
   }
   const last = auto.last;
   parts.push(el("p", { class: "hint" }, status.state !== "leader" ? "The trim is only used while this Virgil leads."
@@ -376,7 +374,7 @@ const ENFORCE = {
   ptpv2: { heading: "Enforce native PTPv2", name: "native PTPv2" },
   aes67: { heading: "Enforce AES67", name: "AES67 mode" },
 };
-const enforceTip = (name) => `Watches this device, and asks it to turn ${name} back on whenever it's turned off.`;
+const enforceTip = (name) => `Turns ${name} back on automatically whenever it's turned off.`;
 const onOff = (value) => (value === null || value === undefined ? "Unknown" : value ? "On" : "Off");
 const ppmValue = (ppb) => `${ppb >= 0 ? "+" : "-"}${Math.abs(ppb / 1000).toFixed(3)}`;
 
@@ -399,13 +397,13 @@ function renderConsoles() {
   const parts = [];
   if (entries.length === 0) {
     parts.push(el("p", { class: "hint" }, (status.ptp || {}).link_up === false
-      ? "Nothing is plugged into this Virgil's PTP interface, and no other Virgil has reported a Dante device."
+      ? "No Virgil in the group has found a Dante device."
       : "No Dante devices heard yet."));
   } else {
     parts.push(devicesTable(entries, can));
     for (const { d } of entries.filter((e) => !e.d.mac)) {
       parts.push(el("p", { class: "hint" },
-        `Virgil doesn't know ${d.name}'s MAC address yet, so its settings can't be enforced.`));
+        `${d.name}'s settings can't be enforced until Virgil knows its MAC address.`));
     }
   }
   replace("consoles", parts);
@@ -414,7 +412,7 @@ function renderConsoles() {
 function devicesTable(entries, can) {
   const header = el("tr", {},
     el("th", { scope: "col", class: "name" }, "Device"),
-    el("th", { scope: "col", title: "The Clock Box it's plugged into, which keeps its settings" }, "Clock Box"),
+    el("th", { scope: "col", title: "The Clock Box responsible for this device." }, "Clock Box"),
     ["Model", "Address", "PTPv2", "AES67", "Frequency offset (ppm)"].map((h) => el("th", { scope: "col" }, h)),
     el("th", { scope: "col", title: "What it's doing on each PTP version" }, "PTP"),
     Object.values(ENFORCE).map((e) => el("th", { scope: "col", title: enforceTip(e.name) }, e.heading)));
@@ -422,7 +420,7 @@ function devicesTable(entries, can) {
     const wanted = settings[d.mac] || {};
     const enforce = (setting, on) => {
       const { name, heading } = ENFORCE[setting];
-      const title = !box.reachable ? `${box.name} isn't being heard from, so its Dante devices can't be changed`
+      const title = !box.reachable ? `${box.name} isn't being heard from. Its Dante devices can't be changed.`
         : enforceTip(name);
       return el("td", { "data-label": heading }, el("input", {
         type: "checkbox", checked: !!on, disabled: !can || !d.mac || !box.reachable, title,
@@ -463,11 +461,10 @@ function ptpv1Section(can) {
   select.value = serving.v1_mode;
   select.addEventListener("change", () => act("/api/v1/ptpv1", { mode: select.value }, "PTPv1 setting saved"));
   parts.push(el("div", { class: "row" }, el("label", { class: "field" }, "Serve PTPv1", select)));
-  const facts = [serving.switching ? "Switching over: the new protocol starts first, and the old one stops once "
-    + "the Dante devices have moved to it."
+  const facts = [serving.switching ? "Switching over. The old protocol stops once the Dante devices have moved to the new one."
     : serving.v1 ? `Serving PTPv1: ${serving.v1_reason}` : `Standing by: ${serving.v1_reason}`];
   if (serving.v1_mode === "only" && !serving.switching) {
-    facts.push("ptp4l isn't running, so this Virgil serves no PTPv2. Dante devices with PTPv2 on will be warned about.");
+    facts.push("ptp4l isn't running: this Virgil is not serving PTPv2");
   }
   const stamps = serving.v1_timestamps;
   if (serving.v1 && stamps && stamps.send !== "none yet" && stamps.receive !== "none yet"
@@ -477,8 +474,7 @@ function ptpv1Section(can) {
   }
   const slots = (status.ptp || {}).tx_slots;
   if (slots && !slots.can_share && serving.v1_mode !== "off" && serving.v1_mode !== "only") {
-    facts.push(`${status.ptp.interface} ${slots.reason}, so while ptp4l is running, PTPv1 takes its transmit timestamps `
-      + "from the kernel.");
+    facts.push(`${status.ptp.interface} ${slots.reason}: PTPv1 will use software transmit timestamps`);
   }
   if (serving.v1 && serving.v1_followers && serving.v1_followers.length) facts.push(`Followed by ${serving.v1_followers.join(", ")}`);
   parts.push(el("div", { class: "facts" }, facts.map((f) => el("p", {}, f))));
@@ -554,11 +550,10 @@ function softwareSection(can) {
   const checking = el("input", { type: "checkbox", checked: found.enabled !== false, disabled: !can,
     onchange: (event) => act("/api/v1/check-updates", { enabled: event.target.checked },
       event.target.checked ? "Checking for updates" : "Won't check for updates") });
-  parts.push(el("label", { class: "check", title: "Once a day, ask GitHub whether there's a newer release of Virgil, "
-    + "and say so here. Nothing is downloaded or installed." }, checking, "Check for updates daily"));
+  parts.push(el("label", { class: "check", title: "Checks GitHub once a day for a newer release. Nothing is downloaded or installed." }, checking, "Check for updates daily"));
   if (found.enabled !== false && found.checked) {
     parts.push(el("p", { class: "hint" }, found.error
-      ? `Couldn't reach GitHub at ${clockTime(found.checked)}; it tries again daily.`
+      ? `Couldn't reach GitHub at ${clockTime(found.checked)}. It'll try again tomorrow.`
       : `Last checked at ${clockTime(found.checked)}.`));
   }
   return parts;
@@ -604,13 +599,12 @@ function timeSection(can) {
       setTimeout(renderThisVirgil, GOOD_CHOICE_FOR + 50);
     } }, "Cancel") : null));
   if (!armed) {
-    parts.push(el("p", { class: "hint" }, "Syncs every Virgil in this group to your device's clock. This affects Virgil's PTP clock, "
-      + "so any connected Dante devices will need to re-lock. ", el("strong", {}, "This will interrupt audio.")));
+    parts.push(el("p", { class: "hint" }, "Sets every Virgil in the group to your device's time. Dante devices must re-lock. ", el("strong", {}, "This will interrupt audio.")));
   }
   return parts;
 }
 
-// The web certificate: the person's own, for the ports people browse to, if they've imported one.
+// The web certificate, for the ports people browse to, if someone has imported one.
 function certificateSection() {
   const cert = status.web_certificate;
   const parts = [el("h3", {}, "Web certificate")];
@@ -660,13 +654,13 @@ function interfaceFacts(i, forPtp) {
       : slots.count === 0 ? "None (no hardware transmit timestamps)"
         : slots.short.replace(/ TX slots?/, "");
     facts.push(["TX slots", value, slots.can_share ? "" : "caution",
-      `${slots.description}. ptp4l and Virgil's PTPv1 can only both use the NIC's transmit timestamps if it can `
-        + "hold more than one at a time."]);
+      `${slots.description}. PTPv1 and PTPv2 can share the NIC's transmit timestamps only if it has more than one `
+        + "transmit slot."]);
   }
   if (!i.link_up) facts.push(["Link", "None", "caution"]);
   if (i.configured === false) {
     facts.push(["Set up in OS", "No", "caution",
-      "There's no setup for it in /etc/network/interfaces, so it won't come up, or get an address, after a reboot"]);
+      "Not set up in /etc/network/interfaces: this interface will not come up after a reboot"]);
   }
   const lease = (status && status.dhcp_names || {})[forPtp ? "ptp" : "mgmt"];
   if (lease) facts.push(["DHCP name", lease, "", "The name this interface gives the DHCP server"]);
@@ -699,24 +693,22 @@ function interfacesSection(can) {
   parts.push(
     ptp.row,
     mgmt.row,
-    el("p", { class: "hint" }, "Saving restarts Virgil. Changing the PTP interface resets the clock, so any "
-      + "connected Dante devices will re-lock. ", el("strong", {}, "This will interrupt audio.")),
+    el("p", { class: "hint" }, "Saving restarts Virgil. Changing the PTP interface resets the clock, and Dante devices must re-lock. ", el("strong", {}, "This will interrupt audio.")),
     el("div", { class: "row" }, el("button", { disabled: !can,
       onclick: () => saveInterfaces(ptp.select.value, mgmt.select.value) }, "Save interfaces")));
   const probing = el("input", { type: "checkbox", checked: (status.ptp || {}).probe_timestamps !== false, disabled: !can,
     onchange: (event) => act("/api/v1/probe-timestamps", { enabled: event.target.checked },
       event.target.checked ? "Will probe timestamp slots at the next setup" : "Won't probe timestamp slots") });
-  parts.push(el("label", { class: "check", title: "While ptp4l is stopped during a setup from scratch, send a few seconds "
-    + "of test frames to measure how many transmit timestamps the PTP interface's NIC can hold at once. Each NIC is "
-    + "only probed once per driver and kernel." }, probing, "Probe timestamp slots at boot"));
+  parts.push(el("label", { class: "check", title: "During a setup from scratch, Virgil measures how many transmit timestamps the PTP "
+    + "interface's NIC can hold." }, probing, "Probe timestamp slots at boot"));
   return parts;
 }
 
 async function saveInterfaces(ptp, mgmt) {
   if (!ptp || !mgmt) return notice("Choose both interfaces first", true);
   if (interfaces && interfaces.ptp_interface && ptp !== interfaces.ptp_interface &&
-      !confirm(`Change the PTP interface to ${ptp}? This resets the clock, so any connected Dante devices will `
-        + "re-lock. This will interrupt audio.")) {
+      !confirm(`Change the PTP interface to ${ptp}? This resets the clock, and Dante devices must re-lock. `
+        + "This will interrupt audio.")) {
     return;
   }
   const body = { ptp_interface: ptp, mgmt_interface: mgmt };
@@ -776,7 +768,7 @@ function renderGroup() {
   } else {
     if (group.removed_notice) {
       parts.push(el("div", { class: "warning fault", role: "alert" }, `${group.removed_notice}. `,
-        "It no longer trusts this Virgil, so this Virgil can't take part. Leave the group to carry on alone."));
+        "Leave the group to carry on alone."));
     }
     parts.push(el("ul", { class: "plain members" }, group.members.map((m) => el("li", {},
       el("strong", {}, m.name), " ",
@@ -785,8 +777,7 @@ function renderGroup() {
         (m.addresses && m.addresses.length ? `, at ${m.addresses.join(", ")}` : "")),
       silence(m.heard_ago), " ",
       el("button", { class: "small", disabled: !can, onclick: async () => {
-        if (!confirm(`Remove ${m.name} from the group? Every member will stop trusting it, and it will carry on alone. `
-          + "It can only rejoin with a new invite.")) return;
+        if (!confirm(`Remove ${m.name} from the group? It can only rejoin with a new invite.`)) return;
         await act("/api/v1/group/remove", { id: m.id }, `Removed ${m.name} from the group`);
       } }, "Remove from group")))));
     if (group.members.length === 0) parts.push(el("p", { class: "hint" }, "No other members yet."));
@@ -795,8 +786,7 @@ function renderGroup() {
       if (data) { lastInvite = data; renderGroup(); }
     } }, "Make an invite"),
     el("button", { disabled: !can, onclick: async () => {
-      if (!confirm("Leave the group? Every member will stop trusting this Virgil, and it will carry on alone. "
-        + "It can only rejoin with a new invite.")) return;
+      if (!confirm("Leave the group? This Virgil can only rejoin with a new invite.")) return;
       await act("/api/v1/group/leave", {}, "Left the group");
     } }, "Leave group")));
     if (lastInvite) {
@@ -879,11 +869,11 @@ function renderEvents() {
   // Alerts and the group's events, in one history, newest first (an older virgild only had alerts).
   const events = status.events || (alerts && alerts.recent) || [];
   const recovering = ((alerts && alerts.recovering) || []).map((a) => el("p", { class: "hint" },
-    `${a.device} recovered from "${a.title}"; netaudio is still confirming it. The device reports it's synchronised.`));
+    `${a.device} recovered from "${a.title}". The device reports that it's synchronised.`));
   const notes = [];
   if (!alerts) notes.push(el("p", { class: "hint" }, "Alerts need netaudio running on this Virgil."));
   else if (alerts.supported === false) {
-    notes.push(el("p", { class: "hint" }, "This Virgil's netaudio doesn't report issues; alerts need netaudio 2.0.0 or later."));
+    notes.push(el("p", { class: "hint" }, "Alerts require netaudio 2.0.0 or later."));
   }
   if (!events.length) {
     return replace("events", ...recovering, ...notes, el("p", { class: "hint" }, "Nothing has happened yet."));
@@ -894,7 +884,7 @@ function renderEvents() {
       e.event === "opened" ? e.label : `${e.label} ${e.event}`),
     ` ${e.device}: ${e.title}`,
     e.lasted_s !== undefined ? el("span", { class: "hint" }, ` (lasted ${Math.round(e.lasted_s)} s)`) : null]);
-  // The latest few; the rest on request, so a long history doesn't bury what's below.
+  // The latest few; the rest on request. A long history doesn't bury what's below.
   const shown = eventsExpanded ? events : events.slice(0, EVENTS_SHOWN);
   const more = events.length - shown.length;
   replace("events", ...recovering, el("ul", { class: "plain events" }, shown.map((e) => el("li", {},
@@ -939,8 +929,8 @@ function recordingSizes(rec) {
     + " (before compression)";
 }
 
-// The figures that change as logging runs (how long, how big), updated where they are. Redrawing the section for
-// them replaced its buttons every couple of seconds, so a click that straddled a redraw didn't count.
+// The figures that change as logging runs (how long, how big), updated where they are, without redrawing the
+// section and its buttons.
 function updateRecordingLive() {
   const rec = status && status.recording;
   if (!rec || !rec.active) return;
@@ -962,7 +952,7 @@ function renderRecording() {
       } }, "Start logging"),
       el("label", { class: "check" }, group, "Log the other Virgils in the group too")));
     parts.push(el("p", { class: "hint" }, can
-      ? "Logs status every 2 seconds, the graphs, each Dante device's diagnostics, the timing services' logs and your notes. No audio is recorded."
+      ? "Logs system performance data every 2 seconds. No audio."
       : "Log in to start logging."));
   } else if (!rec.here) {
     parts.push(el("p", {}, el("strong", {}, `Logging since ${clockTime(rec.since)}`),
@@ -1053,7 +1043,7 @@ const summaryUnits = new Map();  // a time row's chosen unit, kept while the sum
 function summaryRow(key, label, unit, stats, extra) {
   let divisor = 1, name = { per_s: "/s", percent: "%" }[unit] || unit || "";
   if (unit === "ns") {
-    // Units from the typical value (the median), so one outlier can't put a row in different units from its
+    // Units from the typical value (the median): one outlier can't put a row in different units from its
     // neighbours; clicking the unit cycles the row through ns, µs and ms.
     const chosen = SUMMARY_TIME_UNITS.find(([n]) => n === summaryUnits.get(key));
     [name, divisor] = chosen || [...SUMMARY_TIME_UNITS].reverse().find(([, d]) => Math.abs(stats.median) >= d * 10 || d === 1);
@@ -1179,7 +1169,7 @@ function summaryView({ name, data }) {
 }
 
 // The page only changes what has actually changed, and nothing at all while
-// someone has text selected, so copying from it works.
+// someone has text selected, and copying from it works.
 const shown = {};
 function changed(key, data) {
   const signature = JSON.stringify(data);
@@ -1240,7 +1230,7 @@ function render() {
     const consoleSnapshot = [status.dante_devices, status.device_settings, ((group || {}).members || [])
       .map((m) => [m.id, m.dante_devices, m.device_settings, m.heard_ago <= QUIET_AFTER])];
     if (changed("consoles", [consoleSnapshot, session])) renderConsoles();
-    // The recording's elapsed time ticks along, so it's redrawn with each refresh.
+    // The recording's elapsed time ticks along, and is redrawn with each refresh.
     // Redrawn only when its shape changes: the size grows with every reading, and is updated in place.
     const { size, ...shape } = status.recording || {};
     if (changed("recording", [shape, session, recordings])) renderRecording();

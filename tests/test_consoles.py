@@ -94,7 +94,7 @@ def test_only_local_devices_are_reported():
     consoles = asyncio.run(_with_fake(fake, scenario))
     assert consoles.reachable is True
     assert [d["name"] for d in consoles.summaries()] == ["Wing-Compact"]
-    assert consoles.summaries()[0]["warnings"] == ["Wing-Compact has PTPv2 off, so it can't follow this Virgil"]
+    assert consoles.summaries()[0]["warnings"] == ["Wing-Compact has PTPv2 off and can't follow this Virgil"]
     assert "10.10.100.50" in consoles.diagnostics
     assert fake.changes == []  # No toggle is on, so nothing is changed.
 
@@ -282,7 +282,7 @@ def test_a_console_that_made_itself_the_grandmaster():
 
     consoles = asyncio.run(_with_fake(fake, scenario))
     (warning,) = consoles.summaries()[0]["warnings"]
-    assert warning.startswith("Wing-Compact isn't hearing this Virgil's grandmaster, and has made itself one")
+    assert warning.startswith("Wing-Compact has made itself a grandmaster")
     assert consoles.announcing_themselves() == {"10.10.100.50"}
 
 

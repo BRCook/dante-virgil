@@ -39,7 +39,7 @@ class State(Enum):
 class Timing:
     # A member counts as visible if it's been heard from this recently.
     visible: float = 3.0
-    # How long a Virgil listens before it decides anything by coin, so it hears
+    # How long a Virgil listens before it decides anything by coin, while it hears
     # every member that's already up.
     listen_settle: float = 3.0
     # How long a Virgil listens for a leader before leading alone.
@@ -127,7 +127,7 @@ class Election:
         usual way if it's gone.
         """
         if state is State.LEADER:
-            # It was leading before virgild restarted, so it's no newcomer.
+            # It was leading before virgild restarted: it's no newcomer.
             self.state, self.leader = State.LEADER, None
             self.established = True
         elif state is State.FOLLOWER and leader is not None:
@@ -229,7 +229,7 @@ class Election:
             return None
         if not self.lost_leader:
             # Say so in the heartbeat first, and give the other followers time
-            # to see it, so they can compare coins rather than all taking over.
+            # to see it, and compare coins rather than all taking over.
             self.lost_leader = True
             self.lost_since = now
             return None
