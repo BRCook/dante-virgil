@@ -173,7 +173,7 @@ Virgil is free, and always will be. If it's useful to you, there are two ways to
 
 ### Sponsorship
 
-~~You can sponsor Virgil's development through [GitHub Sponsors](https://github.com/sponsors/BRCook), once or monthly.~~ (Pending approval)
+You can sponsor Virgil's development through [GitHub Sponsors](https://github.com/sponsors/BRCook), once or monthly. This is the most direct way to support me and my work!
 
 ### Ready-made kits
 
