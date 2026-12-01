@@ -167,6 +167,10 @@ Other NICs with hardware timestamping should work, but I've only tested the i226
 
 - Only one radio hop has been tested. Multiple are *probably* possible with a sufficient latency budget.
 
+## Related work
+
+Do you have a Behringer Wing? Even better — do you have *two* of them? Then check out [Headhunter](https://github.com/BRCook/wing-headhunter), another little tool I made that allows you to remotely control preamp gain without an AES50 cable (such as when using Virgil). 
+
 ## Support the project
 
 Virgil is, and always will be, completely free. If it's useful to you, there are two ways to help cover what it cost to make, since it needed testing on a lot of different hardware.
