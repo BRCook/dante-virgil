@@ -1,4 +1,4 @@
->*Vuolsi così colà dove si puote, Audinate.*
+>*Audinate, non ti crucciare.*
 >
 >In *Inferno*, Dante's journey begins at the river Acheron, where the ferryman Charon refuses to carry him across. Virgil, his guide, politely says "Noted. He's crossing anyway."
 >
