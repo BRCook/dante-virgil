@@ -201,3 +201,9 @@ Bug reports and pull requests are welcome; please open an [issue](https://github
 Virgil started life as [wireless-dante](https://github.com/BRCook/wireless-dante), a hand-built prototype that proved the idea.
 
 It uses [netaudio](https://github.com/chris-ritsen/network-audio-controller) by Christopher Ritsen, through [my fork](https://github.com/BRCook/netaudio), which adds PTPv2 control (and a lot more). Christopher's original is released under the Unlicense, and my changes under the AGPL-3.0-or-later. The actual timekeeping is done by [chrony](https://chrony-project.org/) and [linuxptp](https://linuxptp.nwtime.org/).
+
+## "Virgil"?
+
+In *Inferno*, Dante's journey begins at the river Acheron, where the ferryman Charon refuses to carry him across. Virgil, his guide, politely says "Noted. He's crossing anyway."
+
+It is widely held that Dante cannot be transmitted wirelessly. Virgil politely says "Noted..."
