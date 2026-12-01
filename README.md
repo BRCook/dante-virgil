@@ -49,7 +49,7 @@ Virgil does all of that for you. Install it on each Clock Box, put them in a gro
           └───────── Dante audio ──────────┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄─────────────────────────────────┘
 ```
 
-One Clock Box is the **leader**, and its clock runs free. The other is a **follower**, and follows the leader over NTP, which (unlike PTP) copes perfectly well with a jittery link once it's filtered properly. Each Clock Box serves PTP to its own Dante devices over a cable. Which Clock Box acts as the "clock leader" doesn't matter, and can change at any time without the Dante devices noticing.
+One Clock Box is the **leader**, and its clock runs free. The other is a **follower**, and follows the leader over NTP, which (unlike PTP) copes perfectly well with a jittery link once it's filtered properly. Each Clock Box serves PTP to its local Dante devices over a cable. Which Clock Box acts as the "clock leader" doesn't matter, and can change at any time without the Dante devices noticing.
 
 Virgil itself is never in the timing path, except when it serves PTPv1. chrony, ptp4l and phc2sys do the actual timekeeping; Virgil simply sets them up, starts and stops them, and watches everything. If Virgil crashes, the essential timing services carry on.
 
@@ -76,7 +76,7 @@ sudo apt install ./dante-virgil_*_amd64.deb       # Install, or update: keeps yo
 sudo apt remove dante-virgil                       # Uninstall (purge, instead of remove, deletes your settings too)
 ```
 
-Without internet access, use the release's `dante-virgil-offline` bundle instead: it also holds every Debian package Virgil needs. Copy it to the Clock Box, unpack it, and run `sudo ./install.sh` inside.
+Without internet access, use the release's `dante-virgil-offline` bundle instead: it holds every Debian package Virgil needs. Copy it to the Clock Box, unpack it, and run `sudo ./install.sh` inside.
 
 To check that a download is legitimate, run `gh attestation verify <file> --repo BRCook/dante-virgil` with GitHub's `gh` tool.
 
@@ -93,7 +93,7 @@ git pull && sudo ./install.sh     # Update: keeps your settings
 sudo ./uninstall.sh               # Uninstall (add --purge to remove your settings too)
 ```
 
-Either way of installing updates the other in place.
+Installation methods are fully compatible and can be interchanged.
 
 ## Getting started
 
@@ -119,7 +119,7 @@ Then open either Clock Box at `http://<its address>` and enjoy the show.
 
 ## Using Virgil
 
-Every Clock Box serves the same web UI, showing the whole group. Anyone who can reach it can look; changing anything needs the password. Your browser will complain about the certificate unless you [use your own](docs/design.md#web-certificate).
+Every Clock Box serves the same web UI, showing the whole group. Without the password, the UI is read-only. Your browser will complain about the certificate unless you [use your own](docs/design.md#web-certificate).
 
 | Section          | What's there                                                                                         |
 |------------------|------------------------------------------------------------------------------------------------------|
@@ -145,10 +145,10 @@ sudo virgilctl role lead       # Make this Clock Box the leader
 
 | Document | Contents |
 |---|---|
-| [Design](docs/design.md) | How Virgil works, in more detail than you probably want: architecture, timing, elections, PTPv1, alerts, configuration and APIs. |
+| [Design](docs/design.md) | How Virgil works (in more detail than you probably want). |
 | [Configuration](docs/design.md#configuration) | Every setting in `/etc/dante-virgil/virgil.toml`. |
 | [virgilctl](docs/design.md#virgilctl) | Every command. |
-| [API](docs/design.md#apis) | The web UI's API, for monitoring tools such as Headhunter. |
+| [API](docs/design.md#apis) | The web UI's API, for monitoring tools. |
 | [wireless-dante](https://github.com/BRCook/wireless-dante) | Where this started, and why any of it works. |
 
 ## Tested hardware
@@ -169,7 +169,7 @@ Other NICs with hardware timestamping should work, but I've only tested the i226
 
 ## Support the project
 
-Virgil is free, and always will be. If it's useful to you, there are two ways to help cover what it cost to make, since it needed testing on a lot of different hardware.
+Virgil is, and always will be, completely free. If it's useful to you, there are two ways to help cover what it cost to make, since it needed testing on a lot of different hardware.
 
 ### Sponsorship
 
@@ -190,7 +190,7 @@ While every kit is configured and tested by me, I can't guarantee it will work w
 Bug reports and pull requests are welcome; please open an [issue](https://github.com/BRCook/dante-virgil/issues) first for anything big. Virgil is released under the [AGPL-3.0-or-later](LICENSE).
 
 > [!WARNING]
-> Virgil is an independent project, and is not affiliated with, endorsed by or supported by Audinate (who make Dante), Behringer, or anyone else. Virgil *changes the clocking of live Dante devices*; use it at your own risk. Test **thoroughly** before taking it anywhere near a real show. I am not responsible if you break anything.
+> Virgil is an independent project, and is not affiliated with, endorsed by or supported by Audinate or anyone else. Virgil *changes the clocking of live Dante devices*; use it at your own risk. Test **thoroughly** before taking it anywhere near a real show. I am not responsible if you break anything.
 
 ## Credits
 
