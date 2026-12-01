@@ -601,11 +601,9 @@ def fetch_status(tls_dir: Path, port: int = groups.PUBLIC_PORT) -> dict:
     The reply is as virgild gave it. Anything printed from it goes through _clean first; only --json prints it
     untouched (JSON escapes control characters itself, and whatever reads it should get the names exactly).
     """
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
     cert_path = tls.default_identity(tls_dir).cert_path
     try:
-        context.load_verify_locations(cafile=cert_path)
+        context = tls.pinned_client_context(cafile=cert_path)
     except PermissionError as error:
         raise PermissionError(error.errno, error.strerror, str(cert_path)) from error
     try:

@@ -90,9 +90,26 @@ def short_code(fingerprint_hex: str) -> str:
     return "-".join(text[i : i + 4] for i in range(0, 12, 4))
 
 
+# OpenSSL's X509_V_FLAG_NO_CHECK_TIME, which Python doesn't name. Members trust each other by pinned certificates,
+# and a certificate's validity dates add nothing to a pin. Checked against the local clock, they would stop a Clock
+# Box that boots with its clock behind (a flat RTC battery, or no RTC at all) from reaching its group, which is
+# where it would get the time from; and every identity certificate would stop working once it expired.
+NO_CHECK_TIME = 0x200000
+
+
 def _base_context(protocol: int) -> ssl.SSLContext:
     context = ssl.SSLContext(protocol)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.verify_flags |= NO_CHECK_TIME
+    return context
+
+
+def pinned_client_context(cadata: str | None = None, cafile: Path | None = None) -> ssl.SSLContext:
+    """A client that accepts only the given certificate, without checking its dates (see NO_CHECK_TIME)."""
+    context = _base_context(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.load_verify_locations(cafile=cafile, cadata=cadata)
     return context
 
 

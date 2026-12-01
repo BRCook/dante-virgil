@@ -315,6 +315,8 @@ Each Virgil generates its own self-signed certificate (EC P-256) when it's insta
 
 That certificate is the Virgil's identity. When a Virgil joins a group, every member of that group keeps a copy of the new member's certificate, and the group API (port 8741) will only accept connections presenting a group member's certificate, using mutual TLS. This is how members authenticate each other. This secures clocking groups with two layers of security: explicit, one-time invites, and TLS authentication amongst group members. 
 
+Members don't check the validity dates of each other's certificates. The pin is what's trusted, and the dates add nothing to it. A Clock Box that boots with its clock behind can still reach its group, which is where it gets the time. Identities thus never expire.
+
 A certificate from your own CA (or a public one) can be imported for use in the web UI \[see [Web Certificate](#web-certificate)\]. It's a second certificate, used only in the context of the web services, so a custom certificate does not change Virgil's identity within its group.
 
 ### Heartbeats

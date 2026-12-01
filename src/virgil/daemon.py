@@ -1213,8 +1213,7 @@ class Daemon:
             advert = self.adverts.get(virgil_id)
             if not addresses:
                 continue
-            context = ssl.create_default_context(cadata=group.members[virgil_id].cert)
-            context.check_hostname = False
+            context = tls.pinned_client_context(cadata=group.members[virgil_id].cert)
             url = f"https://{addresses[0]}:{advert.public_port if advert else PUBLIC_PORT}{MEMBERSHIP_PATH}?id={self.config.id}"
             try:
                 async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
