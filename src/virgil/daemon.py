@@ -117,6 +117,8 @@ MEMBERS_PATH = "/group/v1/members"
 # Dante marks its audio EF (46); pings across the Dante network are marked the same, to share its queues.
 DANTE_AUDIO_DSCP = 46
 MEMBERSHIP_PATH = "/api/v1/membership"
+# How often a member that isn't logging during a group session is asked to start (see Daemon.resume_members).
+RESUME_EVERY = 30.0
 # Where virgild keeps each member's last proven address and port (see Daemon.group_targets).
 CONTACTS_PATH = Path("/var/lib/dante-virgil/contacts.json")
 # How many distinct adverts are kept for each Virgil ID (see group_targets).
@@ -229,6 +231,8 @@ class Daemon:
     _replays: Replays | None = field(default=None, init=False)
     # The latest release GitHub told us of, and when we last asked (see virgil.updates).
     update_check: dict = field(default_factory=dict, init=False)
+    # When each member was last asked to resume logging (see resume_members).
+    _resume_tried: dict = field(default_factory=dict, init=False)
     _update_wake: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     removed_notice: str | None = field(default=None, init=False)
     # Where evidence about cards' transmit timestamp slots is kept, and what was seen this session.
@@ -835,6 +839,7 @@ class Daemon:
 
     async def start_recording(self, group: bool = True) -> dict:
         stamp = stamp_now()
+        self._resume_tried = {}
         name = await self.recording.start(stamp, group=group)
         self.recording_here = True
         self.recording_members = []
@@ -846,6 +851,42 @@ class Daemon:
         names = [self.config.group.members[i].name for i in self.recording_members
                  if self.config.group and i in self.config.group.members]
         return {"name": name, "members": names}
+
+    async def resume_members(self, now: float | None = None) -> list[str]:
+        """While this Virgil coordinates a group session: start logging on any member it hears that isn't logging,
+        whether it restarted mid-session or was down when the session began. A restarted member carries on its
+        folder from before, with a note marking the gap. Each start is recorded in the event history."""
+        if not (self.recording_here and self.recording.active and self.recording.group):
+            return []
+        now = time.monotonic() if now is None else now
+        started = []
+        for virgil_id in self._heard_members():
+            peer = self.peers[virgil_id]
+            if (peer.heartbeat.recording or {}).get("active"):
+                continue
+            if now - self._resume_tried.get(virgil_id, -RESUME_EVERY) < RESUME_EVERY:
+                continue
+            self._resume_tried[virgil_id] = now
+            reply = await self._member_call(virgil_id, "POST", RECORDING_PATH,
+                                            {"action": "start", "stamp": self.recording.stamp, "resume": True})
+            if reply is None or "name" not in reply:
+                continue
+            name = self.name_of(virgil_id)
+            if virgil_id in self.recording_members:
+                self.events.group("recording", f"{name} restarted, and its logging resumed")
+            else:
+                self.recording_members.append(virgil_id)
+                self.events.group("recording", f"{name} started logging, after the session began")
+            started.append(virgil_id)
+        return started
+
+    async def watch_recording_members(self, every: float = 5.0) -> None:
+        while True:
+            await asyncio.sleep(every)
+            try:
+                await self.resume_members()
+            except Exception:
+                log.exception("Couldn't check the members' logging")
 
     async def stop_recording(self) -> dict:
         """Stop here and on the members this Virgil started, and bundle everything into one file."""
@@ -1243,7 +1284,8 @@ class Daemon:
         if body.get("action") == "start":
             if self.recording.active:
                 return web.json_response({"error": "already recording"}, status=409)
-            return web.json_response({"name": await self.recording.start(body.get("stamp"), group=True)})
+            return web.json_response({"name": await self.recording.start(body.get("stamp"), group=True,
+                                                                            resume=body.get("resume") is True)})
         if body.get("action") == "stop":
             # If this Virgil's part already stopped itself (its disk filled, say), its log is still here to collect.
             archive = await self.recording.stop() or self.recording.take_auto_stopped()
@@ -2626,7 +2668,8 @@ async def serve(daemon: Daemon, host: str) -> None:
     jobs = [daemon.watch_config(), daemon.watch_network(), daemon.send_heartbeats(), daemon.run_election(),
             daemon.tidy_ptp(), daemon.watch_consoles(), daemon.watch_clock(), daemon.watch_trim(),
             daemon.watch_alerts(), daemon.watch_graphs(Pinger(daemon.on_ping), daemon.dante_pinger()), daemon.watch_ptpv1(),
-            daemon.watch_membership(), daemon.watch_updates(), daemon.watch_features()]
+            daemon.watch_membership(), daemon.watch_updates(), daemon.watch_features(),
+            daemon.watch_recording_members()]
     if daemon.timing is not None:
         jobs.append(daemon.timing.run())
     tasks = [asyncio.create_task(job) for job in jobs]

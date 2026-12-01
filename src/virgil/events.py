@@ -31,6 +31,7 @@ GROUP_LABELS = {
     "ptpv1": "PTPv1",
     "timing": "TIMING",
     "settings": "SETTINGS",
+    "recording": "LOGGING",
 }
 
 

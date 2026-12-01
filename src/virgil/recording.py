@@ -156,6 +156,7 @@ class Session:
         self.units = units
         self.clock = clock
         self.folder: Path | None = None
+        self.stamp: str | None = None  # the session's name stamp, shared by every member's part
         self.since: float | None = None
         self.group = False
         self.notes = 0
@@ -194,14 +195,26 @@ class Session:
 
     # Starting and stopping
 
-    async def start(self, stamp: str | None = None, group: bool = False) -> str:
+    async def start(self, stamp: str | None = None, group: bool = False, resume: bool = False) -> str:
+        """Start logging into a new folder. With resume, a folder of the same name left by a session this Virgil
+        was running when it restarted is carried on instead, with a note marking the gap."""
         if self.active:
             raise RuntimeError("already recording")
         stamp = stamp if stamp and STAMP.match(stamp) else stamp_now()
         folder = self.root / f"virgil-{stamp}-{re.sub(r'[^A-Za-z0-9-]+', '-', self.name).strip('-')}"
-        folder.mkdir(parents=True, exist_ok=False)
+        resuming = resume and folder.is_dir() and not folder.is_symlink()
+        if not resuming:
+            folder.mkdir(parents=True, exist_ok=False)
         self.folder, self.since, self.group, self.notes = folder, self.clock(), group, 0
+        self.stamp = stamp
         self.auto_stopped = None
+        if resuming:
+            self.since = self._first_logged() or self.since
+            try:
+                self.notes = sum(1 for _ in (folder / "notes.log").open())
+            except OSError:
+                self.notes = 0
+            self.note("Logging resumed after this Virgil restarted")
         if self.units:
             try:
                 args = ["journalctl", "-f", "-n", "0", "-o", "short-iso-precise"]
@@ -209,7 +222,7 @@ class Session:
                     args += ["-u", unit]
                 # journalctl gets a copy of the file handle. This one is closed straight away, not kept open for the
                 # session's lifetime.
-                with (folder / "journal.log").open("w") as journal:
+                with (folder / "journal.log").open("a" if resuming else "w") as journal:
                     self._journal = await asyncio.create_subprocess_exec(
                         *args, stdout=journal, stderr=asyncio.subprocess.DEVNULL)
             except OSError as error:
@@ -217,6 +230,15 @@ class Session:
         self._task = asyncio.create_task(self._run())
         log.info("Recording to %s", folder)
         return folder.name
+
+    def _first_logged(self) -> float | None:
+        """When a resumed session first logged its status: its events are written from then, not from the restart."""
+        try:
+            with (self.folder / "status.jsonl").open() as f:
+                t = json.loads(f.readline()).get("t")
+            return float(t) if isinstance(t, (int, float)) else None
+        except (OSError, ValueError):
+            return None
 
     async def stop(self) -> str | None:
         """Stop, and pack the recording. Returns the archive's file name.

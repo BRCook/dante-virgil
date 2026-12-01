@@ -60,4 +60,4 @@ def test_the_journals_file_is_closed_once_journalctl_has_it():
     from virgil import recording
 
     source = inspect.getsource(recording.Session.start)
-    assert 'with (folder / "journal.log").open("w") as journal:' in source
+    assert 'with (folder / "journal.log").open("a" if resuming else "w") as journal:' in source
