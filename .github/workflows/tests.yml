@@ -16,7 +16,9 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-24.04
-    container: debian:trixie
+    # Pinned by digest, as published on 3 December 2026: a tag can be moved to a different image, a digest can't.
+    # To update it, look up debian:trixie's current digest on Docker Hub.
+    container: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     steps:
       - name: Install Python, and what the tests run
         run: |
