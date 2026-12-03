@@ -83,21 +83,34 @@ fi
 runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" tls init
 
 # Before Virgil 2.0, netaudio ran as $SERVICE_USER, keeping its history and caches in that user's folder. Move
-# them to its folder, with it stopped: its history is in SQLite databases it may be writing.
+# them to netaudio's folder. Root works in a folder $SERVICE_USER owns here, where a symlink could misdirect the move:
+# both services are stopped first, and the move only goes ahead with no process running as $SERVICE_USER and no
+# symlink on the way. Otherwise netaudio starts with an empty history.
 old_home=/var/lib/dante-virgil
 if [ ! -e "$NETAUDIO_STATE/.local/share/netaudio" ] && { [ -e "$old_home/.local/share/netaudio" ] || \
         [ -e "$old_home/.cache/netaudio" ] || [ -e "$old_home/.config/netaudio" ]; }; then
-    echo "Moving netaudio's history to its own folder, $NETAUDIO_STATE"
-    systemctl stop dante-virgil-netaudio.service 2>/dev/null || true
-    install -d -m 700 -o "$NETAUDIO_USER" -g "$NETAUDIO_USER" "$NETAUDIO_STATE"
-    for part in .local/share/netaudio .cache/netaudio .config/netaudio; do
-        if [ -e "$old_home/$part" ]; then
-            mkdir -p "$NETAUDIO_STATE/$(dirname "$part")"
-            mv "$old_home/$part" "$NETAUDIO_STATE/$part"
-        fi
+    systemctl stop dante-virgil.service dante-virgil-netaudio.service 2>/dev/null || true
+    linked=""
+    for path in "$old_home" "$old_home/.local" "$old_home/.local/share" "$old_home/.cache" "$old_home/.config" \
+            "$old_home/.local/share/netaudio" "$old_home/.cache/netaudio" "$old_home/.config/netaudio"; do
+        if [ -L "$path" ]; then linked="$path"; fi
     done
-    chown -R "$NETAUDIO_USER:$NETAUDIO_USER" "$NETAUDIO_STATE"
-    rmdir "$old_home/.local/share" "$old_home/.local" "$old_home/.cache" "$old_home/.config" 2>/dev/null || true
+    if find /proc -mindepth 1 -maxdepth 1 -regex "/proc/[0-9]+" -user "$SERVICE_USER" 2>/dev/null | grep -q .; then
+        echo "Not moving netaudio's history: something is still running as $SERVICE_USER"
+    elif [ -n "$linked" ]; then
+        echo "Not moving netaudio's history: $linked is a symlink"
+    else
+        echo "Moving netaudio's history to its own folder, $NETAUDIO_STATE"
+        install -d -m 700 -o "$NETAUDIO_USER" -g "$NETAUDIO_USER" "$NETAUDIO_STATE"
+        for part in .local/share/netaudio .cache/netaudio .config/netaudio; do
+            if [ -e "$old_home/$part" ]; then
+                mkdir -p "$NETAUDIO_STATE/$(dirname "$part")"
+                mv "$old_home/$part" "$NETAUDIO_STATE/$part"
+            fi
+        done
+        chown -R -h "$NETAUDIO_USER:$NETAUDIO_USER" "$NETAUDIO_STATE"
+        rmdir "$old_home/.local/share" "$old_home/.local" "$old_home/.cache" "$old_home/.config" 2>/dev/null || true
+    fi
 fi
 
 if systemd_running; then

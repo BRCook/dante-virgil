@@ -555,6 +555,7 @@ def cmd_group_remove(args: argparse.Namespace) -> int:
     if status != 200:
         raise CliError(body.get("error", f"virgild refused ({status})"))
     print(f"Removed {_clean(body['removed'])} from the group")
+    print("It still holds the web password's hash. Change the password: sudo virgilctl password")
     return 0
 
 

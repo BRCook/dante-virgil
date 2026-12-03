@@ -1070,6 +1070,22 @@ class Daemon:
             self._event_log = EventLog(self.events_path)
         return self._event_log
 
+    def take_shared_settings(self, beat: Heartbeat, sender: str) -> bool:
+        """Adopt what a member's heartbeat shares; and whether its member list differs from this Virgil's.
+
+        A new NTP key follows a removal. Until this Virgil's member list matches the sender's (fetched within
+        MEMBERS_FETCH_EVERY), it may still list the removed Virgil, and would send it the new key in its own
+        heartbeats. The key therefore waits for a heartbeat from a sender whose list matches; other settings don't.
+        """
+        lists_differ = bool(beat.members_digest and self.config.group
+                            and beat.members_digest != membership.digest(self.config.group))
+        if beat.shared_settings:
+            theirs = shared.parse(beat.shared_settings)
+            if lists_differ:
+                theirs.pop("ntp_key", None)
+            self.adopt_shared_settings(theirs, sender)
+        return lists_differ
+
     def adopt_shared_settings(self, theirs: dict, sender: str) -> None:
         """Take on settings another member changed more recently (see virgil.shared)."""
         old_password, before = self.config.web_password, shared.snapshot(self.config)
@@ -1872,9 +1888,7 @@ class Daemon:
             self.learned[sender] = request.remote
             if self.timing is not None and sender == self.election.leader:
                 self.timing.poke()  # the leader has moved: point chrony at its new address
-        if beat.shared_settings:
-            self.adopt_shared_settings(shared.parse(beat.shared_settings), sender)
-        if beat.members_digest and self.config.group and beat.members_digest != membership.digest(self.config.group):
+        if self.take_shared_settings(beat, sender):
             last = self._members_fetched.get(sender, 0.0)
             if time.monotonic() - last >= MEMBERS_FETCH_EVERY:
                 self._members_fetched[sender] = time.monotonic()

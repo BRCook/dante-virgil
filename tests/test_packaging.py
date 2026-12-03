@@ -145,3 +145,18 @@ def test_purging_removes_virgils_backups_but_never_an_interface_setup():
         text = script.read_text()
         assert "rm -f /etc/network/interfaces.virgil-backup /etc/dhcpcd.conf.virgil-backup" in text, script.name
         assert "{N;N;d}" not in text and "/etc/network/interfaces$" not in text, script.name  # no interface setup removed
+
+
+def test_moving_netaudios_history_is_guarded_in_both_installers():
+    """Root moves files out of a folder the service user owns: only with both services stopped, nothing running
+    as that user, and no symlink on the way (audit finding 12)."""
+    for script in (PACKAGING.parent / "install.sh", PACKAGING / "debian" / "postinst"):
+        text = script.read_text()
+        block = text[text.index("/var/lib/dante-virgil\nif"):]
+        block = block[:block.index("\nfi\n") + 4]
+        assert "systemctl stop dante-virgil.service dante-virgil-netaudio.service" in block, script.name
+        assert '-user "$SERVICE_USER"' in block and "is a symlink" in block, script.name
+        assert "chown -R -h" in block, script.name
+        assert text.index("Moving netaudio's history") < text.index("restart dante-virgil.service"), script.name
+    install = (PACKAGING.parent / "install.sh").read_text()
+    assert install.index("Moving netaudio's history") < install.index('say "Starting virgild"')

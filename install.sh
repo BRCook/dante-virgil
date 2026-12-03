@@ -158,27 +158,41 @@ fi
 # user, the certificate and key already belong to it, with the right permissions (see virgil.tls.generate).
 runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" tls init
 
+# Before Virgil 2.0, netaudio ran as $SERVICE_USER, keeping its history and caches in that user's folder. Move them
+# to netaudio's folder. Root works in a folder $SERVICE_USER owns here, where a symlink could misdirect the move: both
+# services are stopped first, and the move only goes ahead with no process running as $SERVICE_USER and no symlink
+# on the way. Otherwise netaudio starts with an empty history.
+OLD_HOME=/var/lib/dante-virgil
+if [[ ! -e "$NETAUDIO_STATE/.local/share/netaudio" ]] && [[ -e "$OLD_HOME/.local/share/netaudio" || \
+        -e "$OLD_HOME/.cache/netaudio" || -e "$OLD_HOME/.config/netaudio" ]]; then
+    systemctl stop dante-virgil.service dante-virgil-netaudio.service 2>/dev/null || true
+    LINKED=""
+    for path in "$OLD_HOME" "$OLD_HOME/.local" "$OLD_HOME/.local/share" "$OLD_HOME/.cache" "$OLD_HOME/.config" \
+            "$OLD_HOME/.local/share/netaudio" "$OLD_HOME/.cache/netaudio" "$OLD_HOME/.config/netaudio"; do
+        [[ -L "$path" ]] && LINKED="$path"
+    done
+    if find /proc -mindepth 1 -maxdepth 1 -regex "/proc/[0-9]+" -user "$SERVICE_USER" 2>/dev/null | grep -q .; then
+        echo "Not moving netaudio's history: something is still running as $SERVICE_USER"
+    elif [[ -n "$LINKED" ]]; then
+        echo "Not moving netaudio's history: $LINKED is a symlink"
+    else
+        say "Moving netaudio's history to its own folder, $NETAUDIO_STATE"
+        install -d -m 700 -o "$NETAUDIO_USER" -g "$NETAUDIO_USER" "$NETAUDIO_STATE"
+        for part in .local/share/netaudio .cache/netaudio .config/netaudio; do
+            if [[ -e "$OLD_HOME/$part" ]]; then
+                mkdir -p "$NETAUDIO_STATE/$(dirname "$part")"
+                mv "$OLD_HOME/$part" "$NETAUDIO_STATE/$part"
+            fi
+        done
+        chown -R -h "$NETAUDIO_USER:$NETAUDIO_USER" "$NETAUDIO_STATE"
+        rmdir "$OLD_HOME/.local/share" "$OLD_HOME/.local" "$OLD_HOME/.cache" "$OLD_HOME/.config" 2>/dev/null || true
+    fi
+fi
+
 say "Starting virgild"
 systemctl enable dante-virgil.service >/dev/null 2>&1
 systemctl restart dante-virgil.service
 
-# Before Virgil 2.0, netaudio ran as $SERVICE_USER, keeping its history and caches in that user's folder. Move them
-# to its folder, with it stopped: its history is in SQLite databases it may be writing.
-OLD_HOME=/var/lib/dante-virgil
-if [[ ! -e "$NETAUDIO_STATE/.local/share/netaudio" ]] && [[ -e "$OLD_HOME/.local/share/netaudio" || \
-        -e "$OLD_HOME/.cache/netaudio" || -e "$OLD_HOME/.config/netaudio" ]]; then
-    say "Moving netaudio's history to its own folder, $NETAUDIO_STATE"
-    systemctl stop dante-virgil-netaudio.service 2>/dev/null || true
-    install -d -m 700 -o "$NETAUDIO_USER" -g "$NETAUDIO_USER" "$NETAUDIO_STATE"
-    for part in .local/share/netaudio .cache/netaudio .config/netaudio; do
-        if [[ -e "$OLD_HOME/$part" ]]; then
-            mkdir -p "$NETAUDIO_STATE/$(dirname "$part")"
-            mv "$OLD_HOME/$part" "$NETAUDIO_STATE/$part"
-        fi
-    done
-    chown -R "$NETAUDIO_USER:$NETAUDIO_USER" "$NETAUDIO_STATE"
-    rmdir "$OLD_HOME/.local/share" "$OLD_HOME/.local" "$OLD_HOME/.cache" "$OLD_HOME/.config" 2>/dev/null || true
-fi
 
 # A rebuilt environment may hold a new netaudio, and one still running as $SERVICE_USER is running as the old user:
 # either way, restart it. That only pauses monitoring and alerts for a few seconds: netaudio isn't in the timing path.

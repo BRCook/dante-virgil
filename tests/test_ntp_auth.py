@@ -125,3 +125,38 @@ def test_removing_a_member_changes_the_key_and_leaving_drops_it(tmp_path, monkey
 
     a._leave_locally()
     assert a.config.ntp_key is None and a.config.features == []
+
+
+def test_a_new_key_waits_until_the_member_lists_match(tmp_path, monkeypatch):
+    """A member that still lists the removed Virgil mustn't take the new key, or its own heartbeats would send the
+    key to the very Virgil it was changed to keep out."""
+    import asyncio
+    import copy
+
+    from tests.test_membership import make_three
+    from virgil.group import Member
+
+    monkeypatch.setattr(daemon_module, "__version__", "2.0.0")
+    paths, identities, configs = make_three(tmp_path)
+    a, b = Daemon(paths["A"], identities["A"]), Daemon(paths["B"], identities["B"])
+    a.election.resume(State.LEADER, None, 0.0)
+    first = new_key()
+    c = Member("Virgil C", identities["C"].cert_pem, 1.0)
+    for d in (a, b):
+        d.config.features, d.config.ntp_key = ["ntp_auth"], copy.deepcopy(first)
+        d.config.group.members[configs["C"].id] = c  # all three in the group, as both lists agree
+
+    async def remove():
+        async def nobody(*args, **kwargs):
+            return []
+        a.push_members = nobody  # the push to B fails: B still lists C
+        await a.remove_member(configs["C"].id)
+
+    asyncio.run(remove())
+    assert a.config.ntp_key.key != first.key
+    assert configs["C"].id in b.config.group.members
+    assert b.take_shared_settings(a.heartbeat(), configs["A"].id)  # the lists differ
+    assert b.config.ntp_key.key == first.key  # so the new key waits
+    b.config.group = copy.deepcopy(a.config.group)  # B fetches and merges A's list
+    assert not b.take_shared_settings(a.heartbeat(), configs["A"].id)
+    assert b.config.ntp_key.key == a.config.ntp_key.key

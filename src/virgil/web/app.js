@@ -834,7 +834,9 @@ function renderGroup() {
       silence(m.heard_ago), " ",
       el("button", { class: "small", disabled: !can, onclick: async () => {
         if (!confirm(`Remove ${m.name} from the group? It can only rejoin with a new invite.`)) return;
-        await act("/api/v1/group/remove", { id: m.id }, `Removed ${m.name} from the group`);
+        await act("/api/v1/group/remove", { id: m.id },
+          `Removed ${m.name} from the group. It still holds the web password's hash: change the password with `
+            + "sudo virgilctl password");
       } }, "Remove from group")))));
     if (group.members.length === 0) parts.push(el("p", { class: "hint" }, "No other members yet."));
     parts.push(el("div", { class: "row" }, el("button", { disabled: !can, onclick: async () => {
