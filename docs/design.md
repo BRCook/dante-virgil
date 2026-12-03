@@ -55,6 +55,8 @@ Virgil is three programs:
 
 Anything that needs root — writing the timing services' configs, setting the hardware clock, editing network configuration — is done by `virgil-root`, run from one-shot systemd units. `virgild` asks for one of these jobs by writing a small request file and starting the matching unit. It's allowed to start those units (and only those units) by a polkit rule that lets the `dante-virgil` user start and stop units whose names begin with `dante-virgil-`. Before acting on a request, `virgil-root` checks it thoroughly: interface names must match a strict pattern, numbers must be in sensible ranges, and addresses must be plain IPv4, and every file it reads is opened without following symlinks and with a size limit. It also never writes in a directory `virgild` owns: what it generates goes to `/run/dante-virgil-generated/`, and what it has to remember to `/var/lib/dante-virgil-root/`, both writable by root alone (root writing in someone else's directory can be steered elsewhere with a symlink). A compromised `virgild` therefore can't use `virgil-root` to do anything beyond what Virgil normally does.
 
+`virgil-root` runs from a separate copy of Virgil's modules in `/opt/dante-virgil/root`, using Debian's Python with `-IS`. It can import only the standard library and Virgil's modules, and none of netaudio's dependencies run as root.
+
 netaudio's daemon runs as a user of its own, `dante-virgil-netaudio`, not as `dante-virgil`. `virgild` only talks to it over its API, on loopback.
 
 The actual timekeeping is done by three standard programs: **chrony** (NTP), **ptp4l** (PTP) and **phc2sys** (which copies the system clock onto the NIC's hardware clock). `virgild` configures them, starts and stops them, and watches them — but it isn't in the timing path itself. If `virgild` stops or crashes, the timing services carry on normally. As Virgil was designed for use in live productions, this "fail-safe" behaviour is essential to prevent possibly catastrophic failure of the Dante system in the event of a Virgil crash. The one exception is PTPv1, which `virgild` serves itself — but only when nothing else on its side of the link can do it instead \[see [Serving PTPv1](#serving-ptpv1)\].
@@ -86,6 +88,7 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | `/var/lib/dante-virgil-netaudio/` | netaudio's history and caches. |
 | `/var/lib/dante-virgil-root/` | `timestamping-probe.json` (each NIC's probe results), written by `virgil-root`. Only root can write here. |
 | `/opt/dante-virgil/venv` | The Python environment Virgil runs from. |
+| `/opt/dante-virgil/root` | The copy of Virgil's modules `virgil-root` runs from \[see [Processes and Privileges](#processes-and-privileges)\]. |
 
 ### Ports
 

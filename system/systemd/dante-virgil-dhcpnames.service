@@ -4,4 +4,4 @@ Documentation=https://github.com/BRCook/dante-virgil
 
 [Service]
 Type=oneshot
-ExecStart=/opt/dante-virgil/venv/bin/virgil-root dhcpnames
+ExecStart=/opt/dante-virgil/root/virgil-root dhcpnames

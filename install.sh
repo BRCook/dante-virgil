@@ -109,6 +109,34 @@ else
 fi
 # --no-build-isolation: build with the pinned tools just installed, rather than letting pip fetch others.
 "$VENV/bin/pip" install --quiet --no-deps --no-build-isolation --force-reinstall "$REPO"
+
+# virgil-root runs as root, and needs nothing but Virgil's own modules and the standard library. They're copied to
+# $ROOT_HELPER, apart from netaudio's dependencies, and run by Debian's Python with -IS: no environment variables, no
+# site-packages and no .pth files. Built beside the old copy, then swapped in.
+ROOT_HELPER=$PREFIX/root
+virgil_dir=$("$VENV/bin/python" -c 'import os, virgil; print(os.path.dirname(virgil.__file__))')
+rm -rf "$ROOT_HELPER.new" "$ROOT_HELPER.old"
+install -d -m 755 -o root -g root "$ROOT_HELPER.new"
+cp -r "$virgil_dir" "$ROOT_HELPER.new/virgil"
+rm -rf "$ROOT_HELPER.new/virgil/web"
+find "$ROOT_HELPER.new" -name __pycache__ -prune -exec rm -rf {} +
+cat > "$ROOT_HELPER.new/virgil-root" << 'HELPER'
+#!/usr/bin/python3 -IS
+"""virgil-root, run apart from netaudio's dependencies: only the standard library and Virgil's own modules."""
+import sys
+
+sys.path.insert(0, "/opt/dante-virgil/root")
+from virgil.rootctl import main  # noqa: E402
+
+sys.exit(main())
+HELPER
+chown -R root:root "$ROOT_HELPER.new"
+chmod -R u=rwX,go=rX "$ROOT_HELPER.new"
+chmod 755 "$ROOT_HELPER.new/virgil-root"
+/usr/bin/python3 -IS -m compileall -q "$ROOT_HELPER.new/virgil" >/dev/null || true
+[ -e "$ROOT_HELPER" ] && mv "$ROOT_HELPER" "$ROOT_HELPER.old"
+mv "$ROOT_HELPER.new" "$ROOT_HELPER"
+rm -rf "$ROOT_HELPER.old"
 ln -sf "$VENV/bin/virgilctl" /usr/local/bin/virgilctl
 # netaudio too, unless someone has another netaudio there.
 if [[ -e /usr/local/bin/netaudio && "$(readlink /usr/local/bin/netaudio)" != "$VENV/bin/netaudio" ]]; then

@@ -7,4 +7,4 @@ Before=dante-virgil-chrony.service dante-virgil-ptp4l.service dante-virgil-phc2s
 
 [Service]
 Type=oneshot
-ExecStart=/opt/dante-virgil/venv/bin/virgil-root sync
+ExecStart=/opt/dante-virgil/root/virgil-root sync

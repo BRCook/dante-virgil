@@ -8,7 +8,7 @@ After=dante-virgil-sync.service
 Type=simple
 # Some NICs' clocks only run once hardware timestamping is on. A failure
 # here mustn't stop chrony.
-ExecStartPre=-/opt/dante-virgil/venv/bin/virgil-root hwstamp
+ExecStartPre=-/opt/dante-virgil/root/virgil-root hwstamp
 ExecStart=/usr/sbin/chronyd -n -F 1 -f /run/dante-virgil-generated/chrony.conf
 Restart=on-failure
 RestartSec=2

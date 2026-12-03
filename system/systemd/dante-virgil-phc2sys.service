@@ -8,7 +8,7 @@ ConditionPathExists=/run/dante-virgil-generated/phc2sys.env
 [Service]
 Type=simple
 EnvironmentFile=/run/dante-virgil-generated/phc2sys.env
-ExecStartPre=-/opt/dante-virgil/venv/bin/virgil-root hwstamp
+ExecStartPre=-/opt/dante-virgil/root/virgil-root hwstamp
 # Wait as long as it takes for chrony to sync to the leader.
 ExecStartPre=/usr/bin/chronyc waitsync 0 0.001
 TimeoutStartSec=infinity

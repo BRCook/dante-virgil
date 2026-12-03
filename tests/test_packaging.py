@@ -160,3 +160,30 @@ def test_moving_netaudios_history_is_guarded_in_both_installers():
         assert text.index("Moving netaudio's history") < text.index("restart dante-virgil.service"), script.name
     install = (PACKAGING.parent / "install.sh").read_text()
     assert install.index("Moving netaudio's history") < install.index('say "Starting virgild"')
+
+
+def test_virgil_root_needs_nothing_but_the_standard_library(tmp_path):
+    """virgil-root runs as root from a copy of Virgil's package alone, with Python's -IS (no site-packages, no .pth
+    files): every module it uses, including those it imports inside functions, must import that way (audit 6)."""
+    import shutil
+    import subprocess
+    import sys
+
+    shutil.copytree(PACKAGING.parent / "src" / "virgil", tmp_path / "virgil")
+    check = (f"import sys; sys.path.insert(0, {str(tmp_path)!r}); "
+             "import virgil.rootctl, virgil.tsprobe, virgil.timestamping, virgil.dhcpnames; "
+             "assert not any('site-packages' in p for p in sys.path), sys.path")
+    result = subprocess.run([sys.executable, "-IS", "-c", check], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_root_runs_apart_from_netaudios_dependencies():
+    units = sorted((PACKAGING.parent / "system" / "systemd").glob("*.service"))
+    using = [u.name for u in units if "/opt/dante-virgil/root/virgil-root" in u.read_text()]
+    assert len(using) == 9
+    for unit in units:
+        assert "venv/bin/virgil-root" not in unit.read_text(), unit.name
+    for script in (PACKAGING.parent / "install.sh", PACKAGING / "debian" / "postinst"):
+        text = script.read_text()
+        assert "#!/usr/bin/python3 -IS" in text and 'sys.path.insert(0, "/opt/dante-virgil/root")' in text, script.name
+    assert '"$PREFIX/root"' in (PACKAGING / "debian" / "postrm").read_text()

@@ -4,4 +4,4 @@ Documentation=https://github.com/BRCook/dante-virgil
 
 [Service]
 Type=oneshot
-ExecStart=/opt/dante-virgil/venv/bin/virgil-root trim
+ExecStart=/opt/dante-virgil/root/virgil-root trim
