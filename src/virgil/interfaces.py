@@ -247,6 +247,16 @@ def ipv4_addresses(name: str, run: Callable[..., subprocess.CompletedProcess] = 
     ]
 
 
+def interface_of(address: str) -> str | None:
+    """The interface an IPv4 address is on, from the addresses last read (see refresh_addresses, which virgild
+    runs every two seconds), or None if none has it. Never runs `ip`: it's asked on every web request."""
+    kept = _addresses
+    for name, infos in (kept[1] if kept is not None else {}).items():
+        if any(info.get("local") == address for info in infos):
+            return name
+    return None
+
+
 def is_link_local(address: str) -> bool:
     """A self-assigned 169.254.x.x address, which can't reach the rest of the network."""
     try:

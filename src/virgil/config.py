@@ -10,6 +10,7 @@ virgild and virgilctl both read and write this file (see Daemon.save for how the
 from __future__ import annotations
 
 import logging
+import re
 import socket
 import tomllib
 import uuid
@@ -33,6 +34,18 @@ class ConfigError(Exception):
 
 
 PTPV1_MODES = ("fallback", "always", "off", "only")
+
+
+INTERFACE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}\Z")
+
+
+def web_interfaces(value: Any) -> str | list[str]:
+    """The web_interfaces setting, checked: "all", or a list of interface names."""
+    if value == "all":
+        return "all"
+    if isinstance(value, list) and all(isinstance(v, str) and INTERFACE_NAME.match(v) for v in value):
+        return sorted(set(value))
+    raise ConfigError('web_interfaces must be "all" or a list of interface names')
 
 
 def _ptpv1_mode(value) -> str:
@@ -100,6 +113,9 @@ class Config:
     probe_timestamps: bool = True
     # Whether to ask GitHub once a day for a newer Virgil, and say so (see virgil.updates). Nothing is installed.
     check_updates: bool = True
+    # Where the web UI answers: "all" (every interface but the PTP one), or a list of interfaces. The management
+    # interface and loopback always answer; the PTP interface only when listed (see Daemon.web_allowed).
+    web_interfaces: str | list[str] = "all"
     # phc2sys's servo on a follower: how firmly the PHC follows the system clock (see the design document's
     # "Follower"). Gentler values make the PHC's rate steadier, at the cost of a larger offset from the system clock.
     phc2sys_kp: float = 0.03
@@ -194,6 +210,7 @@ def from_dict(data: dict[str, Any]) -> Config:
         ptpv1=_ptpv1_mode(data.get("ptpv1", "fallback")),
         probe_timestamps=_expect(data, "probe_timestamps", bool, optional=True) is not False,
         check_updates=_expect(data, "check_updates", bool, optional=True) is not False,
+        web_interfaces=web_interfaces(data.get("web_interfaces", "all")),
         web_password=_expect(data, "web_password", str, optional=True),
         auto_trim_changed=_time(data, "auto_trim_changed"),
         phc2sys_kp=_servo(data, "phc2sys_kp", 0.03),
@@ -225,6 +242,7 @@ def to_dict(config: Config) -> dict[str, Any]:
     data["ptpv1"] = config.ptpv1
     data["probe_timestamps"] = config.probe_timestamps
     data["check_updates"] = config.check_updates
+    data["web_interfaces"] = config.web_interfaces
     data["phc2sys_kp"] = config.phc2sys_kp
     data["phc2sys_ki"] = config.phc2sys_ki
     data["chrony_filter"] = config.chrony_filter

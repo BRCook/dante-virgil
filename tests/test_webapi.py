@@ -572,3 +572,61 @@ def test_a_right_password_clears_the_count(virgil):
 
     wrong, right, again = run(virgil, scenario)
     assert wrong == [401] * 3 and right == 200 and again == [401] * 5
+
+
+def _flood_and_measure_stall(daemon, session, base):
+    """300 graph requests with rotating windows, as the audit sent, while a probe measures the event loop's worst
+    stall: heartbeats and PTPv1's Syncs share that loop."""
+    now = time.time()
+    for key in ("rtt/a", "rtt/b", "jitter/a", "jitter/b", "offset/b", "phc/b"):  # ten minutes of busy charts
+        for i in range(12000):
+            daemon.graphs.add(key, key.split("/")[0], key, "ns", now - 600 + i / 20, float(i % 97))
+
+    async def probe(stop, worst):
+        while not stop.is_set():
+            before = time.monotonic()
+            await asyncio.sleep(0.005)
+            worst[0] = max(worst[0], time.monotonic() - before - 0.005)
+
+    async def run_it():
+        stop, worst = asyncio.Event(), [0.0]
+        watcher = asyncio.ensure_future(probe(stop, worst))
+
+        async def ask(window):
+            async with session.get(f"{base}/api/v1/graphs?window={window}") as reply:
+                return reply.status
+
+        statuses = await asyncio.gather(*(ask(10 + i * 2) for i in range(300)))
+        stop.set()
+        await watcher
+        return statuses, worst[0]
+
+    return run_it()
+
+
+def test_a_flood_of_graph_requests_doesnt_stall_virgild(virgil):
+    async def scenario(daemon, session, base):
+        return await _flood_and_measure_stall(daemon, session, base)
+
+    statuses, stall = run(virgil, scenario)
+    assert set(statuses) == {200}
+    assert stall < 0.25, f"the event loop stalled for {stall:.3f} s"
+
+
+def test_status_is_shared_between_visitors_but_fresh_when_logged_in(virgil, monkeypatch):
+    async def scenario(daemon, session, base):
+        calls = []
+        real = daemon.status_data
+        monkeypatch.setattr(daemon, "status_data", lambda: calls.append(1) or real())
+        for _ in range(5):
+            async with session.get(f"{base}/api/v1/status") as reply:
+                assert reply.status == 200 and "name" in await reply.json()
+        visitors = len(calls)
+        await _login(session, base)
+        for _ in range(3):
+            async with session.get(f"{base}/api/v1/status") as reply:
+                await reply.json()
+        return visitors, len(calls) - visitors
+
+    visitors, logged_in = run(virgil, scenario)
+    assert visitors == 1 and logged_in == 3

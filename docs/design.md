@@ -99,6 +99,8 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | 4780 | netaudio's API (on loopback only). |
 | 319, 320 | PTP. ptp4l and Virgil's PTPv1 grandmaster share these. |
 
+The web UI (ports 80, 443 and 8740) answers on every interface except the PTP one by default. It can be limited to a list of interfaces instead, with `web_interfaces` or under **Interfaces** in the web UI. The management interface and loopback always answer. The PTP interface only answers if it's in the list, which is **not** recommended, since that puts the login page on the Dante network. A request arriving on any other interface is refused.
+
 ## Timing
 
 The timing setup is broadly the same as the one described in [wireless-dante](https://github.com/BRCook/wireless-dante). Virgil builds upon this design by adding elections between Clock Boxes (among other things), but the core idea — having a grandmaster on each side of the radio — is unchanged.
@@ -674,6 +676,7 @@ Each Virgil has one configuration file, `/etc/dante-virgil/virgil.toml`. The web
 | `ptpv1` | `fallback` | When to serve PTPv1: `fallback`, `always`, `off`, or `only` (instead of PTPv2) \[see [When It Serves](#when-it-serves)\]. |
 | `probe_timestamps` | true | Whether to probe the PTP interface's transmit timestamp slots during a setup from scratch \[see [Transmit Timestamp Slots](#transmit-timestamp-slots)\]. |
 | `check_updates` | true | Whether to ask GitHub once a day for a newer Virgil, and say so \[see [Checking for Updates](#checking-for-updates)\]. Nothing is installed. |
+| `web_interfaces` | "all" | Where the web UI answers: `"all"` (every interface except the PTP one), or a list of interfaces \[see [Ports](#ports)\]. |
 | `phc2sys_kp`, `phc2sys_ki` | 0.03, 0.0005 | phc2sys's servo on a follower \[see [Follower](#follower)\]. Gentler values make the PHC's rate steadier, at the cost of a larger offset from the system clock. |
 | `chrony_filter` | 8 | How many measurements chrony on a follower merges into each sample, by their median, from 1 (none) to 16 \[see [Follower](#follower)\]. |
 | `observe_only` | false | Only take part in the election as an observer; roles are then set by hand with `virgilctl role`. Meant for testing. |

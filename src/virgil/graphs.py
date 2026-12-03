@@ -102,6 +102,13 @@ class Recorder:
             if not points:
                 del self.series[key]
 
+    def snapshot(self) -> "Recorder":
+        """A copy of every reading, for thinning in a thread while readings keep arriving here."""
+        copy = Recorder()
+        copy.series = {key: Series(s.chart, s.label, s.unit, s.combine, collections.deque(s.points))
+                       for key, s in self.series.items()}
+        return copy
+
     def window(self, seconds: float, now: float, max_points: int = MAX_POINTS) -> list[dict[str, Any]]:
         """Each series over the last `seconds`, at most max_points each, with times relative to now."""
         start = now - seconds

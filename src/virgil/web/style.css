@@ -313,3 +313,6 @@ table.summary tr.first > * { border-top: 1px solid var(--muted); }
 
 /* A newer Virgil's release notes (see softwareSection in app.js). */
 .update a, .update a:visited { color: var(--focus); font-weight: 600; }
+
+/* The web UI's interfaces, side by side. */
+.web-interfaces { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0.25rem 0 0.5rem 1.5rem; }

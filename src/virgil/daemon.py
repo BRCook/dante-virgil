@@ -51,8 +51,8 @@ from virgil.election import Change, Election, State
 from virgil.generate import Tuning, Role
 from virgil.group import GROUP_PORT, HEX_ID, PUBLIC_PORT, GroupError, Member, outstanding_invites
 from virgil.heartbeat import HEARTBEAT_PATH, Heartbeat, HeartbeatError, decode
-from virgil.interfaces import (Timestamping, get_interface, ipv4_addresses, ipv4_networks, is_link_local,
-                               refresh_addresses)
+from virgil.interfaces import (Timestamping, get_interface, interface_of, ipv4_addresses, ipv4_networks,
+                               is_link_local, refresh_addresses)
 from virgil.request import MAX_TRIM_PPB, TimingRequest
 from virgil.tasks import spawn
 from virgil.timing import Target, TimingManager
@@ -77,6 +77,19 @@ def _secure(headers) -> None:
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Referrer-Policy"] = "no-referrer"
     headers["Cache-Control"] = "no-store"
+
+
+def interface_guard(allowed):
+    """A middleware turning away requests that arrive on an interface the web UI isn't served on (see
+    Daemon.web_allowed). Virgil listens everywhere and refuses here: nothing then depends on rebinding when
+    addresses change, and a change of setting takes effect at once."""
+    @web.middleware
+    async def guard(request: web.Request, handler):
+        sockname = request.transport.get_extra_info("sockname") if request.transport else None
+        if sockname and not allowed(sockname[0]):
+            raise web.HTTPForbidden(text="Virgil's web UI isn't served on this interface.\n")
+        return await handler(request)
+    return guard
 
 
 @web.middleware
@@ -112,6 +125,8 @@ RESTART_EXIT = 75
 # Seconds without any PTP from outside this Virgil before it says so.
 PTP_QUIET_AFTER = 60.0
 GRAPHS_PATH = "/group/v1/graphs"
+# The graph windows the page offers (see WINDOWS in graphs.js), in seconds.
+GRAPH_WINDOWS = (30, 60, 120, 300, 600)
 DEVICE_PATH = "/group/v1/device"
 MEMBERS_PATH = "/group/v1/members"
 # Dante marks its audio EF (46); pings across the Dante network are marked the same, to share its queues.
@@ -245,6 +260,9 @@ class Daemon:
     # for a window: window to (when, series). Both are kept for about a second (see _fresh).
     _member_graphs: dict = field(default_factory=dict, init=False)
     _own_graphs: dict = field(default_factory=dict, init=False)
+    _thinning: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)  # one thinning pass at a time
+    _member_fetching: dict = field(default_factory=dict, init=False)  # members' graphs being fetched, by key
+    _public_status: dict = field(default_factory=dict, init=False)  # status for visitors, at most a second old
     # One HTTPS session for every request to the members, and what it was made for (see group_session).
     _group_session: aiohttp.ClientSession | None = field(default=None, init=False)
     _group_session_for: tuple | None = field(default=None, init=False)
@@ -715,16 +733,15 @@ class Daemon:
 
     @staticmethod
     def _window(request: web.Request) -> float:
-        """The window asked for, in whole seconds from 10 to KEEP_SECONDS. Whole seconds, so that pages asking
-        for the same stretch share what's kept for it (see _fresh); and "nan" is refused, rather than slipping
-        through min() and max() as a window nothing can match."""
+        """The window asked for, as the nearest of the page's GRAPH_WINDOWS. Pages asking for the same stretch
+        share what's kept for it (see _fresh), and anyone varying the window can only make five keys."""
         try:
             window = float(request.query.get("window", 300))
         except ValueError:
             window = math.nan
         if not math.isfinite(window):
             raise web.HTTPBadRequest(text="window must be a number of seconds")
-        return float(round(min(max(window, 10), KEEP_SECONDS)))
+        return float(min(GRAPH_WINDOWS, key=lambda w: abs(w - window)))
 
     @staticmethod
     def _fresh(kept: dict, key, keep: float = 1.0):
@@ -736,17 +753,23 @@ class Daemon:
         found = kept.get(key)
         return found[1] if found is not None and now - found[0] < keep else None
 
-    def own_series(self, window: float) -> list:
+    async def own_series(self, window: float) -> list:
         """This Virgil's graphs for a window, thinned for the page, at most a second old.
 
         Thinning goes through every reading kept (tens of thousands, with the pings), and every open page asks
-        every two seconds, here and, through each member, on every other Virgil. The readings only change once a
-        second or so: pages asking within the same second share one pass.
+        every two seconds, here and, through each member, on every other Virgil. Pages asking within the same
+        second share one pass. The pass runs in a thread, on a copy of the readings, one at a time: heartbeats
+        and PTPv1's Syncs run on the event loop and can't wait for it.
         """
         series = self._fresh(self._own_graphs, window)
-        if series is None:
-            series = self.graphs.window(window, time.time())
-            self._own_graphs[window] = (time.monotonic(), series)
+        if series is not None:
+            return series
+        async with self._thinning:
+            series = self._fresh(self._own_graphs, window)  # thinned while this request waited its turn
+            if series is None:
+                snapshot, now = self.graphs.snapshot(), time.time()
+                series = await asyncio.to_thread(snapshot.window, window, now)
+                self._own_graphs[window] = (time.monotonic(), series)
         return series
 
     async def time_api(self, request: web.Request) -> web.Response:
@@ -756,7 +779,7 @@ class Daemon:
     async def graphs_api(self, request: web.Request) -> web.Response:
         """This Virgil's graphs, and every member's, merged for the page."""
         window = self._window(request)
-        series = list(self.own_series(window))  # a copy: the members' series are added to it
+        series = list(await self.own_series(window))  # a copy: the members' series are added to it
         results = await asyncio.gather(*(self._member_series(i, window) for i in self.member_ids()))
         for member_series in results:
             series += member_series
@@ -1333,14 +1356,25 @@ class Daemon:
         sender = self._member_for_certificate(request)
         if sender is None or sender == self.config.id:
             raise web.HTTPForbidden()
-        return web.json_response({"series": self.own_series(self._window(request))})
+        return web.json_response({"series": await self.own_series(self._window(request))})
 
     async def _member_series(self, virgil_id: str, window: float) -> list:
-        """A member's graphs, at most a second or so old. Members that don't answer are left out."""
+        """A member's graphs, at most a second or so old. Members that don't answer are left out. Pages asking
+        for the same member and window at once share one request to it."""
         # Kept per window: two pages showing different stretches each keep theirs.
-        cached = self._fresh(self._member_graphs, (virgil_id, window), keep=1.5)
+        key = (virgil_id, window)
+        cached = self._fresh(self._member_graphs, key, keep=1.5)
         if cached is not None:
             return cached
+        task = self._member_fetching.get(key)
+        if task is None or task.get_loop() is not asyncio.get_running_loop():
+            task = asyncio.ensure_future(self._fetch_member_series(virgil_id, window))
+            self._member_fetching[key] = task
+            task.add_done_callback(lambda done: self._member_fetching.pop(key, None)
+                                   if self._member_fetching.get(key) is done else None)
+        return await asyncio.shield(task)
+
+    async def _fetch_member_series(self, virgil_id: str, window: float) -> list:
         addresses = self.addresses_for(virgil_id)
         peer = self.peers.get(virgil_id)
         if not addresses or peer is None or time.monotonic() - peer.heard_at > self.election.timing.visible:
@@ -2228,7 +2262,15 @@ class Daemon:
     # Public port
 
     async def status(self, request: web.Request) -> web.Response:
-        return web.json_response(self.status_data())
+        """Status, fresh for someone logged in (the page reads it straight after a change), and at most a second
+        old for anyone else, however many ask."""
+        if self.web is not None and self.web.logged_in(request):
+            return web.json_response(self.status_data())
+        body = self._fresh(self._public_status, "status")
+        if body is None:
+            body = json.dumps(self.status_data())
+            self._public_status["status"] = (time.monotonic(), body)
+        return web.Response(text=body, content_type="application/json")
 
     def status_data(self) -> dict:
         now = time.monotonic()
@@ -2380,8 +2422,25 @@ class Daemon:
               "Telling the members about a newcomer")
         return web.json_response(reply)
 
+    def web_allowed(self, address: str) -> bool:
+        """Whether the web UI answers on the interface that address is on. Loopback and the management interface
+        always do. The PTP interface only when it's listed by name: the Dante network has no business with Virgil's
+        UI. Any other interface when web_interfaces is "all", or when it's listed."""
+        if address.startswith("127.") or address == "::1":
+            return True
+        interface = interface_of(address)
+        setting = self.config.web_interfaces
+        if interface is None:
+            return setting == "all"  # an address newer than the last read: at most two seconds old
+        if interface == self.config.mgmt_interface:
+            return True
+        if interface == self.config.ptp_interface:
+            return isinstance(setting, list) and interface in setting
+        return setting == "all" or interface in setting
+
     def public_app(self) -> web.Application:
-        app = web.Application(client_max_size=64 * 1024, middlewares=[security_headers])
+        app = web.Application(client_max_size=64 * 1024,
+                              middlewares=[security_headers, interface_guard(self.web_allowed)])
         app.router.add_get("/", self.page)
         app.router.add_get("/static/{name}", self.static_file)
         app.router.add_get("/api/v1/status", self.status)
@@ -2626,7 +2685,9 @@ async def start_extras(daemon: Daemon, host: str, public: web.AppRunner) -> list
         await web.TCPSite(public, host, HTTPS_PORT, ssl_context=context).start()
     except OSError as error:
         log.warning("Couldn't serve the web UI on port %d: %s", HTTPS_PORT, error)
-    redirect = web.AppRunner(redirect_app(), access_log=None)
+    redirect_web = redirect_app()
+    redirect_web.middlewares.append(interface_guard(daemon.web_allowed))
+    redirect = web.AppRunner(redirect_web, access_log=None)
     await redirect.setup()
     runners.append(redirect)
     try:

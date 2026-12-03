@@ -237,6 +237,18 @@ def cmd_config_set(args: argparse.Namespace) -> int:
         if not low <= number <= high:
             raise CliError(f"{key} must be from {low} to {high}")
         setattr(config, key, number)
+    elif key == "web_interfaces":
+        from virgil.webapi import PTP_WEB_WARNING
+
+        try:
+            setting = config_file.web_interfaces("all" if value == "all" else [v.strip() for v in value.split(",")])
+        except config_file.ConfigError:
+            raise CliError('web_interfaces must be "all", or interface names separated by commas') from None
+        ptp = config.ptp_interface
+        if isinstance(setting, list) and ptp in setting and ptp != config.mgmt_interface \
+                and not confirm(PTP_WEB_WARNING, False, args.yes):
+            raise CliError("not changed")
+        config.web_interfaces = setting
     elif key in ("observe_only", "auto_trim", "ntp_hwtimestamp", "probe_timestamps", "check_updates"):
         if value.lower() not in ("true", "false"):
             raise CliError(f"{key} must be true or false")
@@ -1067,7 +1079,7 @@ def build_parser() -> argparse.ArgumentParser:
     config_set = config_commands.add_parser("set", help="change a setting")
     config_set.add_argument("key", choices=["name", "ptp_interface", "mgmt_interface", "trim_ppb", "observe_only",
                                             "auto_trim", "ntp_hwtimestamp", "ptpv1", "probe_timestamps", "check_updates",
-                                            "phc2sys_kp", "phc2sys_ki", "chrony_filter"])
+                                            "phc2sys_kp", "phc2sys_ki", "chrony_filter", "web_interfaces"])
     config_set.add_argument("value")
     config_set.add_argument("--yes", action="store_true", help="accept warnings and NIC profiles without asking")
     config_set.set_defaults(func=cmd_config_set)

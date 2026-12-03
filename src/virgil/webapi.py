@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
+from virgil import config as config_file
 from virgil import group as groups
 from virgil import joining, shared
 from virgil.config import DeviceSettings
@@ -34,6 +35,9 @@ log = logging.getLogger("virgild.web")
 HEADER = "X-Virgil-Request"
 # Password checks allowed to wait at once, from every address together. A flood can't queue behind it for long.
 LOGIN_QUEUE = 8
+# Shown before the web UI is served on the PTP interface (see set_web_interfaces and virgilctl).
+PTP_WEB_WARNING = ("Serving the web UI on the PTP interface puts Virgil's login page on the Dante network. "
+                   "That's an idiotic idea. Do it anyway?")
 
 
 def _error(message: str, status: int) -> web.Response:
@@ -52,6 +56,7 @@ class WebApi:
         # logins can't each take that at once.
         self._checking = asyncio.Semaphore(1)
         self._queued = 0  # password checks waiting or running (see LOGIN_QUEUE)
+        self._public_interfaces: dict = {}  # the interfaces for visitors, at most a second old
 
     # Checks
 
@@ -240,10 +245,17 @@ class WebApi:
         return web.json_response({"group_id": updated.group.id, "members": names})
 
     async def interfaces(self, request: web.Request) -> web.Response:
+        """Every interface, fresh for someone logged in, and at most a second old for anyone else: describing them
+        reads sysfs and the network configuration."""
+        found = None if self.logged_in(request) else self.daemon._fresh(self._public_interfaces, "interfaces")
+        if found is None:
+            found = describe_interfaces()
+            self._public_interfaces["interfaces"] = (time.monotonic(), found)
         return web.json_response({
-            "interfaces": describe_interfaces(),
+            "interfaces": found,
             "ptp_interface": self.daemon.config.ptp_interface,
             "mgmt_interface": self.daemon.config.mgmt_interface,
+            "web_interfaces": self.daemon.config.web_interfaces,
         })
 
     async def choose_interfaces(self, request: web.Request, body: dict) -> web.Response:
@@ -299,6 +311,20 @@ class WebApi:
         self.daemon.save()
         self.daemon.change_ptpv1_mode(old, mode)  # someone asked: no need to wait for the usual hold
         return web.json_response({"mode": mode, **self.daemon.serving()})
+
+    async def set_web_interfaces(self, request: web.Request, body: dict) -> web.Response:
+        """Where the web UI answers (see Daemon.web_allowed). Listing the PTP interface needs accept_ptp."""
+        try:
+            setting = config_file.web_interfaces(body.get("web_interfaces"))
+        except config_file.ConfigError as error:
+            return _error(str(error), 400)
+        ptp = self.daemon.config.ptp_interface
+        if isinstance(setting, list) and ptp in setting and ptp != self.daemon.config.mgmt_interface \
+                and body.get("accept_ptp") is not True:
+            return web.json_response({"needs": "ptp", "message": PTP_WEB_WARNING}, status=409)
+        self.daemon.config.web_interfaces = setting
+        self.daemon.save()
+        return web.json_response({"web_interfaces": setting})
 
     async def set_check_updates(self, request: web.Request, body: dict) -> web.Response:
         enabled = body.get("enabled")
@@ -476,6 +502,7 @@ class WebApi:
             ("/api/v1/ptpv1", self.set_ptpv1),
             ("/api/v1/probe-timestamps", self.set_probe_timestamps),
             ("/api/v1/check-updates", self.set_check_updates),
+            ("/api/v1/web-interfaces", self.set_web_interfaces),
             ("/api/v1/recording/start", self.start_recording),
             ("/api/v1/recording/stop", self.stop_recording),
             ("/api/v1/recording/note", self.recording_note),

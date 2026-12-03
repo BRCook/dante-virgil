@@ -1835,26 +1835,48 @@ def test_requests_to_members_share_one_session(tmp_path):
     assert remade and old_closed
 
 
-def test_graphs_are_thinned_once_for_pages_asking_together(tmp_path):
+def test_graphs_are_thinned_once_for_pages_asking_together(tmp_path, monkeypatch):
+    from virgil import graphs as graphs_module
+
     paths, identities, configs = make_pair(tmp_path)
     a = Daemon(paths["A"], identities["A"])
     a.graphs.add("offset/A", "offset", "A", "ns", time.time(), 5.0)
     passes = []
-    real = a.graphs.window
-    a.graphs.window = lambda seconds, now: passes.append(seconds) or real(seconds, now)
-    assert a.own_series(300.0) == a.own_series(300.0) and passes == [300.0]
-    a.own_series(60.0)
-    assert passes == [300.0, 60.0]  # each window has its own
-    a._own_graphs[300.0] = (time.monotonic() - 1.1, a._own_graphs[300.0][1])  # a second on: thinned afresh
-    a.own_series(300.0)
-    assert passes == [300.0, 60.0, 300.0] and len(a._own_graphs) <= 2
+    real = graphs_module.Recorder.window
+    monkeypatch.setattr(graphs_module.Recorder, "window",
+                        lambda self, seconds, now: passes.append(seconds) or real(self, seconds, now))
+
+    async def scenario():
+        together = await asyncio.gather(*(a.own_series(300.0) for _ in range(20)))  # one pass, shared
+        assert all(t == together[0] for t in together) and passes == [300.0]
+        await a.own_series(60.0)
+        assert passes == [300.0, 60.0]  # each window has its own
+        a._own_graphs[300.0] = (time.monotonic() - 1.1, a._own_graphs[300.0][1])  # a second on: thinned afresh
+        await a.own_series(300.0)
+        assert passes == [300.0, 60.0, 300.0] and len(a._own_graphs) <= 2
+
+    asyncio.run(scenario())
 
 
-def test_the_graph_window_is_a_whole_finite_number_of_seconds(tmp_path):
+def test_thinning_reads_a_copy_while_readings_keep_arriving(tmp_path):
+    """Thinning runs in a thread. Readings added meanwhile go to the original, never the copy being read."""
+    paths, identities, configs = make_pair(tmp_path)
+    a = Daemon(paths["A"], identities["A"])
+    now = time.time()
+    for i in range(1000):
+        a.graphs.add("rtt/A", "rtt", "A", "ns", now - 10 + i / 100, float(i))
+    snapshot = a.graphs.snapshot()
+    a.graphs.add("rtt/A", "rtt", "A", "ns", now, 9999.0)
+    assert len(snapshot.series["rtt/A"].points) == 1000 and len(a.graphs.series["rtt/A"].points) == 1001
+
+
+def test_the_graph_window_is_one_of_the_pages(tmp_path):
     from types import SimpleNamespace
 
     window = lambda value: Daemon._window(SimpleNamespace(query={"window": value}))  # noqa: E731
-    assert window("300") == 300.0 and window("59.6") == 60.0 and window("1") == 10.0 and window("1e9") == 600.0
+    assert window("300") == 300.0 and window("59.6") == 60.0 and window("1") == 30.0 and window("1e9") == 600.0
+    # Only the page's five windows, however a caller varies it (the cache can't be flooded with keys)
+    assert {window(str(seconds)) for seconds in range(0, 1000, 7)} == {30.0, 60.0, 120.0, 300.0, 600.0}
     for bad in ("nan", "inf", "-inf", "soon"):
         with pytest.raises(web.HTTPBadRequest):
             window(bad)

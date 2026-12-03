@@ -701,7 +701,63 @@ function interfacesSection(can) {
       event.target.checked ? "Will probe timestamp slots at the next setup" : "Won't probe timestamp slots") });
   parts.push(el("label", { class: "check", title: "During a setup from scratch, Virgil measures how many transmit timestamps the PTP "
     + "interface's NIC can hold." }, probing, "Probe timestamp slots at boot"));
+  parts.push(...webInterfacesPart(can));
   return parts;
+}
+
+// Where the web UI answers: every interface but the PTP one, or the ones picked. Management always answers.
+function webInterfacesPart(can) {
+  const chosen = "web_interfaces" in drafts ? drafts.web_interfaces : (interfaces.web_interfaces || "all");
+  const picked = new Set(Array.isArray(chosen) ? chosen : []);
+  const everything = el("input", { type: "radio", name: "web-interfaces", checked: chosen === "all", disabled: !can });
+  const some = el("input", { type: "radio", name: "web-interfaces", checked: chosen !== "all", disabled: !can });
+  const boxes = interfaces.interfaces.filter((i) => i.name !== "lo").map((i) => {
+    const mgmt = i.name === interfaces.mgmt_interface;
+    const ptp = i.name === interfaces.ptp_interface && !mgmt;
+    const box = el("input", { type: "checkbox", value: i.name, checked: mgmt || picked.has(i.name),
+      disabled: !can || mgmt || chosen === "all" });
+    return el("label", { class: "check" }, box, i.name, mgmt ? " (management)" : ptp ? " (PTP)" : "");
+  });
+  const list = el("div", { class: "web-interfaces" }, ...boxes);
+  const current = () => everything.checked ? "all"
+    : [...list.querySelectorAll("input:checked")].map((box) => box.value).filter((n) => n !== interfaces.mgmt_interface);
+  const changed = () => {
+    drafts.web_interfaces = current();
+    for (const box of list.querySelectorAll("input")) {
+      box.disabled = !can || everything.checked || box.value === interfaces.mgmt_interface;
+    }
+  };
+  everything.addEventListener("change", changed);
+  some.addEventListener("change", changed);
+  list.addEventListener("change", changed);
+  return [
+    el("h3", {}, "Web UI"),
+    el("div", {}, el("label", { class: "check" }, everything, "All interfaces except PTP")),
+    el("div", {}, el("label", { class: "check" }, some, "Only these:")),
+    list,
+    el("div", { class: "row" }, el("button", { disabled: !can, onclick: () => saveWebInterfaces(current()) }, "Save")),
+  ];
+}
+
+async function saveWebInterfaces(setting) {
+  const body = { web_interfaces: setting };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const reply = await fetch("/api/v1/web-interfaces", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Virgil-Request": "1" }, body: JSON.stringify(body),
+    });
+    const data = await reply.json().catch(() => ({}));
+    if (reply.status === 409 && data.needs === "ptp") {
+      if (!confirm(data.message)) return;
+      body.accept_ptp = true;
+      continue;
+    }
+    if (!reply.ok) return notice(data.error || `refused (${reply.status})`, true);
+    delete drafts.web_interfaces;
+    notice("Saved");
+    await loadInterfaces();
+    return refresh();
+  }
 }
 
 async function saveInterfaces(ptp, mgmt) {
