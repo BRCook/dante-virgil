@@ -132,7 +132,8 @@ def prepare(
 
 def _write_keys(path: Path, keys: list[tuple[int, str]]) -> None:
     """chrony's key file: root's, readable by chrony's user (_chrony), which chronyd drops to after starting and
-    rereads the file as for chronyc rekey. Nobody else can read it, virgild and netaudio included."""
+    rereads the file as for chronyc rekey. Nobody else can read the file. (virgild holds the key anyway, in its
+    config and its requests; netaudio can't read any of those.)"""
     if not keys:
         path.unlink(missing_ok=True)
         return
@@ -143,6 +144,18 @@ def _write_keys(path: Path, keys: list[tuple[int, str]]) -> None:
         os.chown(path, 0, grp.getgrnam("_chrony").gr_gid)
     except (KeyError, PermissionError):
         os.chmod(path, 0o600)  # no chrony user here (or not root, as in tests): root only, then
+
+
+# Where virgil-root looks for a command it names without a path: system folders only, never /usr/local or an
+# inherited PATH. The others it runs are named by their full paths.
+SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def system_command(name: str) -> str:
+    """A command's full path in SYSTEM_PATH. If it isn't there, the bare name: running it then fails cleanly."""
+    import shutil
+
+    return shutil.which(name, path=SYSTEM_PATH) or name
 
 
 def _plan(generated: Path) -> dict:
@@ -269,14 +282,14 @@ def drop_ptp_default_route(ptp: str, run=None) -> None:
     """Remove a default route through the PTP interface now, if another one exists for everything else."""
     run = run or SYSTEM_RUN
     try:
-        result = run(["ip", "-j", "-4", "route", "show", "default"], capture_output=True, text=True)
+        result = run([system_command("ip"), "-j", "-4", "route", "show", "default"], capture_output=True, text=True)
         routes = json.loads(result.stdout or "[]")
     except (OSError, ValueError):
         return
     through_ptp = [r for r in routes if r.get("dev") == ptp]
     elsewhere = [r for r in routes if r.get("dev") != ptp]
     if through_ptp and elsewhere:
-        run(["ip", "-4", "route", "del", "default", "dev", ptp])
+        run([system_command("ip"), "-4", "route", "del", "default", "dev", ptp])
         print(f"Removed the default route through {ptp}; {elsewhere[0].get('dev')} still has one")
 
 
@@ -353,7 +366,7 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
     for interface in added:
         # Bring it up now. A down interface carries nothing yet: there's nothing to interrupt.
         try:
-            run(["ifup", interface], timeout=90)
+            run([system_command("ifup"), interface], timeout=90)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f"Couldn't bring {interface} up: {error}", file=sys.stderr)
     return 0

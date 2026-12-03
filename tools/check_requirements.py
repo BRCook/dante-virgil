@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LOCK_FIX = "run: uv lock"
 EXPORT_FIX = "run: uv export --format requirements-txt --no-dev --no-emit-project -o requirements.txt"
+TEST_FIX = "run: uv export --format requirements-txt --only-group dev --no-emit-project -o test-requirements.txt"
 BUILD_FIX = ("run: uv pip compile build-requirements.in --generate-hashes --universal --python-version 3.13 "
              "-o build-requirements.txt")
 
@@ -65,8 +66,29 @@ def problems(root: Path = ROOT) -> list[str]:
     by_name: dict[str, list[dict]] = {}
     for package in packages:
         by_name.setdefault(normalise(package["name"]), []).append(package)
+    needed = _closure(by_name, [normalise(d["name"]) for d in own.get("dependencies", [])])
+    listed = _listed(root / "requirements.txt")
+    missing, extra = sorted(needed - listed), sorted(listed - needed)
+    if missing or extra:
+        found.append(f"requirements.txt is missing {missing} and has {extra} that uv.lock doesn't: {EXPORT_FIX}")
+
+    # uv.lock against test-requirements.txt: what CI installs to run the tests (the dev group), likewise.
+    tests = root / "test-requirements.txt"
+    if tests.exists():
+        needed = _closure(by_name, [normalise(d["name"]) for d in own.get("dev-dependencies", {}).get("dev", [])])
+        listed = _listed(tests)
+        missing, extra = sorted(needed - listed), sorted(listed - needed)
+        if missing or extra:
+            found.append(f"test-requirements.txt is missing {missing} and has {extra} that uv.lock doesn't: {TEST_FIX}")
+        if any(line.strip() and not line.startswith(("#", " ")) and "--hash" not in line and not line.rstrip().endswith("\\")
+               for line in tests.read_text().splitlines()):
+            found.append(f"test-requirements.txt has packages without hashes: {TEST_FIX}")
+    return found + build_problems(root, project)
+
+
+def _closure(by_name: dict[str, list[dict]], queue: list[str]) -> set[tuple[str, str]]:
+    """Every package the named ones need, following each one's dependencies through the lock."""
     needed: set[tuple[str, str]] = set()
-    queue = [normalise(d["name"]) for d in own.get("dependencies", [])]
     while queue:
         name = queue.pop()
         for package in by_name.get(name, []):
@@ -74,16 +96,18 @@ def problems(root: Path = ROOT) -> list[str]:
             if entry not in needed:
                 needed.add(entry)
                 queue += [normalise(d["name"]) for d in package.get("dependencies", [])]
+    return needed
+
+
+def _listed(path: Path) -> set[tuple[str, str]]:
+    """The packages a requirements file pins, as (name, version)."""
     listed = set()
-    for line in (root / "requirements.txt").read_text().splitlines():
+    for line in path.read_text().splitlines():
         if match := re.match(r"^([A-Za-z0-9_.-]+)==([^\s;]+)", line):
             listed.add((normalise(match.group(1)), match.group(2)))
         elif match := re.match(r"^([A-Za-z0-9_.-]+) @ \S*/[^/]+?-([0-9][^-/]*)-py3", line):
             listed.add((normalise(match.group(1)), match.group(2)))
-    missing, extra = sorted(needed - listed), sorted(listed - needed)
-    if missing or extra:
-        found.append(f"requirements.txt is missing {missing} and has {extra} that uv.lock doesn't: {EXPORT_FIX}")
-    return found + build_problems(root, project)
+    return listed
 
 
 def build_problems(root: Path, project: dict) -> list[str]:

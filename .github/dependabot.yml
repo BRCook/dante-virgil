@@ -1,0 +1,15 @@
+# Dependabot opens a pull request when a pinned action or a locked Python package has a newer release, and
+# GitHub's security alerts use the same information. netaudio comes from a release URL, which it can't follow.
+#
+# A pull request that changes uv.lock also needs requirements.txt and test-requirements.txt exported again, as
+# tools/check_requirements.py says when the tests fail.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly

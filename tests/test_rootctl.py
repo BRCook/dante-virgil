@@ -306,7 +306,7 @@ def test_dhcpnames_adds_a_missing_stanza_and_brings_it_up(tmp_path):
     ran = []
 
     def run(args, **kwargs):
-        ran.append(args)
+        ran.append([os.path.basename(args[0]), *args[1:]])  # ifup's full path differs between machines
         return sp.CompletedProcess(args, 0, "[]", "")
 
     assert dhcpnames(request, tmp_path / "interfaces", "debian-server-2", tmp_path / "dhcpcd.conf", run) == 0
@@ -533,3 +533,15 @@ def test_root_wont_save_a_probe_in_someone_elses_directory(tmp_path, monkeypatch
     with pytest.raises(PermissionError, match="only root can write"):
         timestamping.save_probe("enp1s0|igc|6.12", {"hardware": True}, folder / "timestamping-probe.json")
     assert not (folder / "timestamping-probe.json").exists()
+
+
+def test_commands_are_only_looked_up_in_system_folders(tmp_path, monkeypatch):
+    """Not /usr/local, and not whatever PATH virgil-root inherits (audit finding 19)."""
+    from virgil import rootctl
+
+    planted = tmp_path / "ip"
+    planted.write_text("#!/bin/sh\n")
+    planted.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/local/bin")
+    assert rootctl.system_command("ip") != str(planted)
+    assert "/usr/local" not in rootctl.SYSTEM_PATH

@@ -24,11 +24,11 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git openssl python3 python3-venv
       # Pinned to a commit, not a tag: a tag can be moved to different code, a commit can't. (v7.0.1)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Install Virgil's dependencies, each checked against requirements.txt's hashes
+      - name: Install Virgil's dependencies and the test tools, each checked against their hashes
         run: |
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install --quiet --no-deps --require-hashes -r requirements.txt
-          /tmp/venv/bin/pip install --quiet "pytest>=8"
+          /tmp/venv/bin/pip install --quiet --no-deps --require-hashes -r test-requirements.txt
       - name: Run the tests
         # From the checkout, without installing Virgil itself: virgil/__init__.py reads the version from
         # pyproject.toml when run this way.
