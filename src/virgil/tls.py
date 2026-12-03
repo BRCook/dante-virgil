@@ -11,12 +11,14 @@ import base64
 import hashlib
 import shutil
 import socket
+import logging
 import ssl
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 TLS_DIR = Path("/etc/dante-virgil/tls")
+log = logging.getLogger("virgil.tls")
 VALID_DAYS = 3650
 
 
@@ -79,6 +81,33 @@ def fingerprint(cert_pem: str) -> str:
     return hashlib.sha256(der).hexdigest()
 
 
+def member_cert(cert_pem: str) -> str:
+    """A member's certificate, checked and re-encoded: exactly one certificate, which OpenSSL can load. Re-encoded
+    from its DER, nothing else in the text (a second certificate, say) rides along into a trust store."""
+    if not isinstance(cert_pem, str) or cert_pem.count("-----BEGIN CERTIFICATE-----") != 1:
+        raise TlsError("not exactly one certificate")
+    start = cert_pem.index("-----BEGIN CERTIFICATE-----")
+    end = cert_pem.find("-----END CERTIFICATE-----", start)
+    if end < 0:
+        raise TlsError("not a certificate")
+    try:
+        block = cert_pem[start:end + len("-----END CERTIFICATE-----")]
+        canonical = ssl.DER_cert_to_PEM_cert(ssl.PEM_cert_to_DER_cert(block))
+        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=canonical)
+    except (ValueError, ssl.SSLError) as error:
+        raise TlsError("not a certificate") from error
+    return canonical
+
+
+def _trust(context: ssl.SSLContext, member_certs: list[str]) -> None:
+    """Add members' certificates to a context. One that won't load is logged and left out: it mustn't stop the rest."""
+    for cert in member_certs:
+        try:
+            context.load_verify_locations(cadata=cert)
+        except (ssl.SSLError, ValueError) as error:
+            log.warning("Left out a member's certificate that won't load: %s", error)
+
+
 def fingerprint_of_der(der: bytes) -> str:
     return hashlib.sha256(der).hexdigest()
 
@@ -124,8 +153,7 @@ def group_server_context(identity: Identity, member_certs: list[str]) -> ssl.SSL
     """The group port: only clients presenting a member's certificate get in."""
     context = public_server_context(identity)
     context.verify_mode = ssl.CERT_REQUIRED
-    for cert in member_certs:
-        context.load_verify_locations(cadata=cert)
+    _trust(context, member_certs)
     return context
 
 
@@ -139,8 +167,7 @@ def group_client_context(identity: Identity, member_certs: list[str]) -> ssl.SSL
     context.check_hostname = False
     context.verify_mode = ssl.CERT_REQUIRED
     context.load_cert_chain(identity.cert_path, identity.key_path)
-    for cert in member_certs:
-        context.load_verify_locations(cadata=cert)
+    _trust(context, member_certs)
     return context
 
 

@@ -9,6 +9,7 @@ virgild and virgilctl both read and write this file (see Daemon.save for how the
 
 from __future__ import annotations
 
+import logging
 import socket
 import tomllib
 import uuid
@@ -18,8 +19,11 @@ from typing import Any
 
 import tomli_w
 
+from virgil import tls
 from virgil.files import atomic_write
 from virgil.group import Group, Member, Removed
+
+log = logging.getLogger("virgil.config")
 
 DEFAULT_PATH = Path("/etc/dante-virgil/virgil.toml")
 
@@ -157,8 +161,13 @@ def from_dict(data: dict[str, Any]) -> Config:
             changed = member.get("changed", 0.0)
             if isinstance(changed, bool) or not isinstance(changed, (int, float)):
                 raise ConfigError(f"group.members.{virgil_id}.changed must be a time")
-            members[virgil_id] = Member(name=_expect(member, "name", str), cert=_expect(member, "cert", str),
-                                        changed=float(changed))
+            try:
+                cert = tls.member_cert(_expect(member, "cert", str))
+            except tls.TlsError as error:
+                # One bad entry mustn't stop virgild: it would stop every member, as the list spreads.
+                log.warning("Left out member %s, whose certificate is invalid: %s", virgil_id, error)
+                continue
+            members[virgil_id] = Member(name=_expect(member, "name", str), cert=cert, changed=float(changed))
         removed = {}
         for virgil_id, entry in (_expect(group_data, "removed", dict, optional=True) or {}).items():
             if not isinstance(entry, dict) or isinstance(entry.get("changed"), bool) \

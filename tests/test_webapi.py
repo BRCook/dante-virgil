@@ -540,3 +540,35 @@ def test_auto_trim_waits_for_a_settled_clock_in_a_group(virgil):
     (status, error), following, changed = run(virgil, scenario)
     assert status == 409 and "hasn't settled" in error
     assert following == 200 and changed
+
+
+def test_wrong_passwords_sent_together_are_counted_too(virgil, monkeypatch):
+    """Sent at once, wrong guesses can't all slip past the limit before any is counted."""
+    from virgil import webapi, webauth
+
+    checked = []
+
+    def counting_check(password, stored):
+        checked.append(password)
+        return webauth.check_password(password, stored)
+
+    monkeypatch.setattr(webapi, "check_password", counting_check)
+
+    async def scenario(daemon, session, base):
+        statuses = await asyncio.gather(*(_login(session, base, f"guess-{i}") for i in range(60)))
+        return sorted(set(statuses)), len(checked)
+
+    statuses, reached = run(virgil, scenario)
+    assert reached <= webauth.ATTEMPTS
+    assert 401 in statuses and set(statuses) <= {401, 429, 503}
+
+
+def test_a_right_password_clears_the_count(virgil):
+    async def scenario(daemon, session, base):
+        wrong = [await _login(session, base, "nope") for _ in range(3)]
+        right = await _login(session, base)
+        again = [await _login(session, base, "nope") for _ in range(5)]
+        return wrong, right, again
+
+    wrong, right, again = run(virgil, scenario)
+    assert wrong == [401] * 3 and right == 200 and again == [401] * 5

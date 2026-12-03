@@ -69,7 +69,11 @@ def test_save_leaves_no_temporary_files(tmp_path):
 
 def test_group_round_trip(tmp_path):
     path = tmp_path / "virgil.toml"
-    cert = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n"
+    from virgil import tls
+
+    identity = tls.default_identity(tmp_path / "tls")
+    tls.generate(identity, hostname="a")
+    cert = tls.member_cert(identity.cert_path.read_text())
     original = Config(
         id="a",
         name="Virgil A",

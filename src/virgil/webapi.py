@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("virgild.web")
 
 HEADER = "X-Virgil-Request"
+# Password checks allowed to wait at once, from every address together. A flood can't queue behind it for long.
+LOGIN_QUEUE = 8
 
 
 def _error(message: str, status: int) -> web.Response:
@@ -49,6 +51,7 @@ class WebApi:
         # Checking a password takes a second or so and 32 MiB with strong hashes: one at a time. Simultaneous
         # logins can't each take that at once.
         self._checking = asyncio.Semaphore(1)
+        self._queued = 0  # password checks waiting or running (see LOGIN_QUEUE)
 
     # Checks
 
@@ -93,18 +96,26 @@ class WebApi:
         if not self.daemon.config.web_password:
             return _error("no password is set. On this Virgil, run: sudo virgilctl password", 409)
         address = request.remote or "unknown"
+        # The attempt counts from here, as a failure until the password proves right. The check and the count happen
+        # with no await between them: requests sent together can't all pass the check before any is counted.
         if self.attempts.blocked(address):
             return _error("too many wrong passwords; wait a minute", 429)
-        body = await self._body(request)
-        password = body.get("password")
-        # Checking a password takes a moment; don't hold up everything else.
-        stored = self.daemon.config.web_password
-        async with self._checking:
-            ok = isinstance(password, str) and await asyncio.to_thread(check_password, password, stored)
-            if ok:
-                await self._strengthen(password, stored)
+        if self._queued >= LOGIN_QUEUE:
+            return _error("too many logins at once; try again in a moment", 503)
+        self.attempts.failed(address)
+        self._queued += 1
+        try:
+            body = await self._body(request)
+            password = body.get("password")
+            # Checking a password takes a moment; don't hold up everything else.
+            stored = self.daemon.config.web_password
+            async with self._checking:
+                ok = isinstance(password, str) and await asyncio.to_thread(check_password, password, stored)
+                if ok:
+                    await self._strengthen(password, stored)
+        finally:
+            self._queued -= 1
         if not ok:
-            self.attempts.failed(address)
             log.warning("Wrong web password from %s", address)
             return _error("wrong password", 401)
         self.attempts.succeeded(address)

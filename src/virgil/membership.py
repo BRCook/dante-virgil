@@ -21,7 +21,7 @@ import json
 from typing import Any
 
 from virgil.group import HEX_ID, Group, GroupError, Member, Removed
-from virgil.tls import TlsError, fingerprint
+from virgil.tls import TlsError, fingerprint, member_cert
 
 MAX_ENTRIES = 64  # members and removals together: far more than any deployment needs
 
@@ -61,7 +61,7 @@ def parse(data: Any, group_id: str) -> tuple[dict[str, Member], dict[str, Remove
                 and isinstance(changed, (int, float)) and not isinstance(changed, bool)):
             raise GroupError("a bad member list")
         try:
-            fingerprint(cert)
+            cert = member_cert(cert)
         except TlsError as error:
             raise GroupError(f"a bad certificate for {name}") from error
         members[virgil_id] = Member(name, cert, float(changed))

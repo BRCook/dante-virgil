@@ -18,7 +18,7 @@ from virgil import __version__, features, shared
 from virgil.config import Config
 from virgil.membership import parse, snapshot
 from virgil.group import Group, GroupError, InviteToken, Member, redeem_invite, valid_invite
-from virgil.tls import TlsError, fingerprint
+from virgil.tls import TlsError, fingerprint, member_cert
 
 VIRGIL_ID = re.compile(r"^[0-9a-f]{32}$")
 MAX_NAME = 64
@@ -50,7 +50,7 @@ def handle_join(config: Config, body: Any, now: float) -> dict[str, Any]:
     if not 1 <= len(name) <= MAX_NAME:
         raise JoinError(400, "bad name")
     try:
-        fingerprint(cert)
+        cert = member_cert(cert)
     except TlsError as error:
         raise JoinError(400, "bad certificate") from error
 

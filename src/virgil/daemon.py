@@ -394,7 +394,11 @@ class Daemon:
         for cert in self.member_certs():
             fp = fingerprint(cert)
             if fp not in self.trusted:
-                self.group_context.load_verify_locations(cadata=cert)
+                try:
+                    self.group_context.load_verify_locations(cadata=cert)
+                except (ssl.SSLError, ValueError) as error:
+                    log.warning("Left out a member's certificate that won't load: %s", error)
+                    continue
                 self.trusted.add(fp)
         current = {fingerprint(c) for c in self.member_certs()}
         if self.trusted - current:
