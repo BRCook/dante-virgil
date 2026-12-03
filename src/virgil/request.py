@@ -21,6 +21,8 @@ REQUEST_PATH = Path("/run/dante-virgil/request.json")
 MAX_REQUEST_BYTES = 64 * 1024
 MAX_ALLOW = 64
 MAX_TRIM_PPB = 1_000_000
+# The most the group's time can be moved by at once, in seconds (see rootctl.settime).
+MAX_CORRECTION = 20 * 365 * 86400
 
 # An interface name, checked with fullmatch() or match(). Two things matter here, since virgil-root puts these
 # names into config files and command lines as root:

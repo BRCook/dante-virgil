@@ -50,10 +50,11 @@ from virgil.files import UnsafeFileError, atomic_write, read_small_file
 from virgil.election import Change, Election, State
 from virgil.generate import Tuning, Role
 from virgil.group import GROUP_PORT, HEX_ID, PUBLIC_PORT, GroupError, Member, outstanding_invites
-from virgil.heartbeat import HEARTBEAT_PATH, Heartbeat, HeartbeatError, decode
+from virgil.heartbeat import (HEARTBEAT_PATH, MAX_ALERTS, MAX_DEVICES, Heartbeat, HeartbeatError, decode, fit,
+                              fit_warnings)
 from virgil.interfaces import (Timestamping, get_interface, interface_of, ipv4_addresses, ipv4_networks,
                                is_link_local, refresh_addresses)
-from virgil.request import MAX_TRIM_PPB, TimingRequest
+from virgil.request import MAX_CORRECTION, MAX_TRIM_PPB, TimingRequest
 from virgil.tasks import spawn
 from virgil.timing import Target, TimingManager
 from virgil.joining import JOIN_PATH, JoinError, handle_join
@@ -478,11 +479,11 @@ class Daemon:
 
     def heartbeat(self) -> Heartbeat:
         e = self.election
-        devices = tuple(self.consoles.summaries()[:16]) if self.consoles else ()
+        devices = fit(self.consoles.summaries(), MAX_DEVICES) if self.consoles else ()
         return Heartbeat(self.config.id, self.config.name, __version__, e.state, e.coin, e.leader,
                          e.lost_leader, e.handover_to, self.observing, e.established,
-                         self.ptp.own_identity, tuple(self.ptp_warnings()[:8]), devices, self.clock,
-                         tuple(self.alerts.open_summaries()[:16]) if self.alerts else (),
+                         self.ptp.own_identity, fit_warnings(self.ptp_warnings()), devices, self.clock,
+                         fit(self.alerts.open_summaries(), MAX_ALERTS) if self.alerts else (),
                          {"active": True, "size": self.recording.size()}
                          if self.recording is not None and self.recording.active else None,
                          self.serving(), self.local_device_settings(),
@@ -1014,6 +1015,8 @@ class Daemon:
 
     async def set_group_time(self, delta: float, systemd: roles.Systemd | None = None) -> dict:
         """Move the group's clock by delta seconds. Every Dante device re-locks, and audio stops for a few seconds."""
+        if not math.isfinite(delta) or abs(delta) > MAX_CORRECTION:
+            raise ValueError("the time can only be moved by a finite number of seconds, within 20 years")
         if self.timing is None:
             raise RuntimeError("virgild doesn't manage the timing services here (observe_only is set)")
         if self.election.state is not State.LEADER:
@@ -1045,7 +1048,7 @@ class Daemon:
             raise web.HTTPBadRequest() from None
         try:
             return web.json_response(await self.set_group_time(delta))
-        except (RuntimeError, OSError, roles.ServiceError) as error:
+        except (RuntimeError, OSError, ValueError, roles.ServiceError) as error:
             return web.json_response({"error": str(error)}, status=409)
 
     async def group_resync(self, request: web.Request) -> web.Response:
@@ -2180,6 +2183,7 @@ class Daemon:
             oldest = next((i for i in self.adverts if i not in members), None)
             if oldest is not None:
                 del self.adverts[oldest]
+                self.advert_history.pop(oldest, None)
             elif advert.id not in members:
                 return
         self.adverts.pop(advert.id, None)  # so that the latest heard is always last

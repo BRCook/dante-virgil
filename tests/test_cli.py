@@ -175,6 +175,8 @@ def test_invite_needs_a_group_and_a_management_interface(tls_virgil):
     assert _group(config_path, tls_dir, "invite") == 1
     _set(config_path, "mgmt_interface", "enp1s0")
     assert _group(config_path, tls_dir, "invite") == 0
+    for minutes in ("0", "1441", "-5", "100000000"):  # as the web UI allows: a minute to a day
+        assert _group(config_path, tls_dir, "invite", "--minutes", minutes) == 1
 
 
 @needs_openssl
@@ -680,3 +682,17 @@ def test_interfaces_warns_beside_each_software_only_interface(monkeypatch, capsy
     assert "enp5s0: Software timestamping is not stable enough for production use.\n" \
            "        You may still use this interface, but it is not recommended." in out
     assert "enp1s0: Software" not in out and "does not work" not in out
+
+
+def test_device_names_from_the_network_are_cleaned_in_errors(config_path, monkeypatch, capsys):
+    hostile = {**STATUS, "dante_devices": [{"name": "Wing\x1b[2J\x1b]0;owned\x07", "mac": "aa:bb:cc:dd:ee:ff"}]}
+    monkeypatch.setattr(cli, "fetch_status", lambda tls_dir: hostile)
+    assert cli.main(["--config", str(config_path), "device", "Nope", "ptpv2", "on"]) == 1
+    assert "\x1b" not in capsys.readouterr().err
+
+
+def test_infinite_and_missing_numbers_are_refused(config_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "fetch_status", lambda tls_dir: {**STATUS, "state": "leader"})
+    for bad in ("inf", "-inf", "nan", "1e400"):
+        assert cli.main(["--config", str(config_path), "trim", "--", bad]) == 1
+    assert config_file.load(config_path).trim_ppb == 0

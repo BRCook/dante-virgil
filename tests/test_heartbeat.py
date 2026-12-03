@@ -119,3 +119,25 @@ def test_device_settings_round_trip():
     assert decode(beat.encode()).device_settings == beat.device_settings
     with pytest.raises(HeartbeatError):
         decode({**BEAT.encode(), "device_settings": {"00:1d:c1:9f:77:fa": {"reboot": True}}})
+
+
+def test_a_heartbeat_always_fits_its_receivers_limits(tmp_path):
+    """Names and alert text come from the Dante network. However long, the heartbeat must still be accepted, or
+    every member counts this Virgil as lost."""
+    from types import SimpleNamespace
+
+    from tests.test_daemon import make_pair
+    from virgil.daemon import Daemon
+    from virgil.heartbeat import decode
+
+    paths, identities, configs = make_pair(tmp_path)
+    a = Daemon(paths["A"], identities["A"])
+    long = "W" * 5000
+    a.consoles = SimpleNamespace(
+        summaries=lambda: [{"name": f"{long}{i}", "model": long, "warnings": [long, long]} for i in range(40)],
+        diagnostics={}, devices={})
+    a.alerts = SimpleNamespace(open_summaries=lambda: [{"device": long, "title": long, "summary": long}] * 40)
+    a.ptp_warnings = lambda now=None: [f"{long} has PTPv2 off and can't follow this Virgil"] * 20
+    beat = decode(a.heartbeat().encode())
+    assert 0 < len(beat.dante_devices) <= 16 and 0 < len(beat.alerts) <= 16 and len(beat.ptp_warnings) == 8
+    assert len(beat.dante_devices[0]["name"]) == 200

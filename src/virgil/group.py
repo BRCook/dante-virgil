@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import re
 import secrets
 from dataclasses import dataclass, field
@@ -32,6 +33,19 @@ FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
 
 class GroupError(Exception):
     pass
+
+
+# The latest time a change may be stamped with: the year 5138. Stamps are compared, and a change is stamped just after
+# the one it replaces (see shared.next_stamp). Infinity, or a number so large that adding a millisecond doesn't
+# change it, would win every comparison for good: whatever it stamped could never be changed again.
+MAX_STAMP = 1e11
+
+
+def valid_stamp(value: object) -> bool:
+    """A time stamp from another member: a finite number of seconds, from 0 to MAX_STAMP. Not compared with this
+    Virgil's clock, which may itself be wrong (behind, after booting without a battery-backed clock, say)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) \
+        and 0 <= value <= MAX_STAMP
 
 
 @dataclass

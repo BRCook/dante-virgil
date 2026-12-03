@@ -180,5 +180,5 @@ def current_request(systemd: Systemd, path: Path = REQUEST_PATH) -> TimingReques
         return None
     try:
         return from_json(read_small_file(path, MAX_REQUEST_BYTES))
-    except (RequestError, UnsafeFileError):
+    except (RequestError, UnsafeFileError, OSError):
         return None

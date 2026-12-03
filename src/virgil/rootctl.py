@@ -39,7 +39,7 @@ from virgil.generate import (
     trim_command,
 )
 from virgil.interfaces import Interface, Timestamping, get_interface
-from virgil.request import INTERFACE_NAME, MAX_REQUEST_BYTES, REQUEST_PATH, RequestError, from_json
+from virgil.request import INTERFACE_NAME, MAX_CORRECTION, MAX_REQUEST_BYTES, REQUEST_PATH, RequestError, from_json
 
 GENERATED_DIR = Path("/run/dante-virgil-generated")
 MAX_PLAN_BYTES = 64 * 1024
@@ -82,9 +82,15 @@ def prepare(
 
     hwtimestamp = None
     if request.ntp_hwtimestamp is not None:
-        # Only if the interface really does timestamp in hardware.
+        # Only if the interface really does timestamp in hardware, and never on the NIC ptp4l uses: not the PTP
+        # interface itself, and not another port sharing its hardware clock (see Daemon.ntp_hwtimestamp_interface).
         interface = lookup(request.ntp_hwtimestamp)
-        if interface is not None and interface.physical and interface.mode is Timestamping.HARDWARE:
+        ptp = lookup(request.ptp_interface)
+        shares_phc = (ptp is not None and interface is not None and ptp.timestamping is not None
+                      and interface.timestamping is not None and ptp.timestamping.phc_index >= 0
+                      and ptp.timestamping.phc_index == interface.timestamping.phc_index)
+        if interface is not None and interface.physical and interface.mode is Timestamping.HARDWARE \
+                and interface.name != request.ptp_interface and not shares_phc:
             hwtimestamp = interface.name
     keys = [(k, v) for k, v in ((request.ntp_key_id, request.ntp_key),
                                 (request.ntp_previous_key_id, request.ntp_previous_key)) if k is not None]
@@ -355,7 +361,6 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
 
 SETTIME_REQUEST = Path("/run/dante-virgil/settime.json")
 # A correction beyond this is surely a mistake.
-MAX_CORRECTION = 20 * 365 * 86400
 
 
 def settime(request_path: Path | None = None, generated: Path = GENERATED_DIR, run=None,

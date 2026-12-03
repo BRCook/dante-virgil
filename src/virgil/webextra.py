@@ -136,8 +136,16 @@ def netaudio_app(logged_in: Callable[[str | None], bool], upstream: str = NETAUD
         finally:
             await reply_context.__aexit__(None, None, None)
 
+    async def protect(request: web.Request, response: web.StreamResponse) -> None:
+        """Every reply, netaudio's or this proxy's: no page elsewhere may frame netaudio's UI (with Virgil's session
+        cookie attached), and nothing is sniffed as another type. A second Content-Security-Policy is added rather
+        than netaudio's replaced: browsers enforce both, and this one only forbids framing."""
+        response.headers.add("Content-Security-Policy", "frame-ancestors 'none'")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+
     app = web.Application(client_max_size=4 * 1024 * 1024)
     app.on_startup.append(start)
     app.on_cleanup.append(stop)
+    app.on_response_prepare.append(protect)
     app.router.add_route("*", "/{tail:.*}", proxy)
     return app

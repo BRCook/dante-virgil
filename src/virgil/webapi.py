@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import math
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,8 @@ from aiohttp import web
 
 from virgil import config as config_file
 from virgil import group as groups
-from virgil import joining, shared
+from virgil import joining, roles, shared
+from virgil.request import MAX_CORRECTION
 from virgil.config import DeviceSettings
 from virgil.consoles import normalise_mac
 from virgil.group import GroupError, InviteToken
@@ -166,7 +168,7 @@ class WebApi:
 
     async def trim(self, request: web.Request, body: dict) -> web.Response:
         ppm = body.get("ppm")
-        if isinstance(ppm, bool) or not isinstance(ppm, (int, float)) or abs(ppm) > 1000:
+        if isinstance(ppm, bool) or not isinstance(ppm, (int, float)) or not math.isfinite(ppm) or abs(ppm) > 1000:
             return _error("the trim must be a number of ppm, within ±1000", 400)
         self.daemon.config.trim_ppb = round(ppm * 1000)
         self.daemon.save()
@@ -368,13 +370,14 @@ class WebApi:
     async def sync_time(self, request: web.Request, body: dict) -> web.Response:
         """Set the group's time from the browser's. The page has already warned that audio stops."""
         delta = body.get("delta")
-        if isinstance(delta, bool) or not isinstance(delta, (int, float)) or abs(delta) > 20 * 365 * 86400:
+        if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not math.isfinite(delta) \
+                or abs(delta) > MAX_CORRECTION:
             return _error("delta must be a number of seconds", 400)
         if abs(delta) < 0.5:
             return _error("this Virgil's clock already agrees with your device", 409)
         try:
             return web.json_response(await self.daemon.set_group_time(float(delta)))
-        except (RuntimeError, OSError) as error:
+        except (RuntimeError, OSError, ValueError, roles.ServiceError) as error:
             return _error(str(error), 409)
 
     # Recordings
@@ -443,6 +446,8 @@ class WebApi:
         try:
             t, window = float(request.query["t"]), float(request.query.get("window", 300))
         except (KeyError, ValueError):
+            t = math.nan
+        if not (math.isfinite(t) and math.isfinite(window)):
             return _error("give the moment as t (seconds since the epoch), and optionally a window", 400)
         moment = await asyncio.to_thread(self.daemon.replays.at, name, t, window)
         if moment is None:

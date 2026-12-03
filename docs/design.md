@@ -95,7 +95,7 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | 443 | The web UI and its API. |
 | 8740 | The same web UI and API, but always with the identity certificate. `virgilctl`, invites and joining use this port, since they check the identity certificate. |
 | 8741 | The group API, which only accepts connections from other members \[see [TLS](#tls)\]. |
-| 8742 | netaudio's own web UI, passed through behind Virgil's login (only on the management interface). |
+| 8742 | netaudio's web UI, passed through behind Virgil's login (only on the management interface). |
 | 4780 | netaudio's API (on loopback only). |
 | 319, 320 | PTP. ptp4l and Virgil's PTPv1 grandmaster share these. |
 

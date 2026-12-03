@@ -40,6 +40,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from virgil.group import valid_stamp
 from virgil.config import Config, NtpKey, valid_ntp_key
 from virgil.features import FEATURES
 
@@ -102,7 +103,7 @@ def parse(data: Any) -> dict[str, tuple[Any, float]]:
         if entry is None:
             continue
         changed = entry.get("changed") if isinstance(entry, dict) else None
-        if isinstance(changed, bool) or not isinstance(changed, (int, float)) or not check(entry.get("value")):
+        if not valid_stamp(changed) or not check(entry.get("value")):
             raise SharedError(f"a bad shared setting: {name}")
         parsed[name] = (entry.get("value"), float(changed))
     for name, convert in (("features", _parse_features), ("ntp_key", _parse_key)):
@@ -110,7 +111,7 @@ def parse(data: Any) -> dict[str, tuple[Any, float]]:
         if entry is None:
             continue
         changed = entry.get("changed") if isinstance(entry, dict) else None
-        if isinstance(changed, bool) or not isinstance(changed, (int, float)):
+        if not valid_stamp(changed):
             raise SharedError(f"a bad shared setting: {name}")
         parsed[name] = (convert(entry.get("value")), float(changed))
     return parsed

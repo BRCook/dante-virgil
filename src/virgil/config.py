@@ -10,6 +10,7 @@ virgild and virgilctl both read and write this file (see Daemon.save for how the
 from __future__ import annotations
 
 import logging
+import math
 import re
 import socket
 import tomllib
@@ -22,7 +23,7 @@ import tomli_w
 
 from virgil import tls
 from virgil.files import atomic_write
-from virgil.group import Group, Member, Removed
+from virgil.group import MAX_STAMP, Group, Member, Removed, valid_stamp
 
 log = logging.getLogger("virgil.config")
 
@@ -177,6 +178,7 @@ def from_dict(data: dict[str, Any]) -> Config:
             changed = member.get("changed", 0.0)
             if isinstance(changed, bool) or not isinstance(changed, (int, float)):
                 raise ConfigError(f"group.members.{virgil_id}.changed must be a time")
+            changed = _stamp(changed, f"group.members.{virgil_id}")
             try:
                 cert = tls.member_cert(_expect(member, "cert", str))
             except tls.TlsError as error:
@@ -189,7 +191,8 @@ def from_dict(data: dict[str, Any]) -> Config:
             if not isinstance(entry, dict) or isinstance(entry.get("changed"), bool) \
                     or not isinstance(entry.get("changed"), (int, float)):
                 raise ConfigError(f"group.removed.{virgil_id} must have a time")
-            removed[virgil_id] = Removed(float(entry["changed"]), entry.get("fingerprint"), entry.get("by"))
+            removed[virgil_id] = Removed(_stamp(entry["changed"], f"group.removed.{virgil_id}"),
+                                         entry.get("fingerprint"), entry.get("by"))
         invites = {}
         for key, expires in (_expect(group_data, "invites", dict, optional=True) or {}).items():
             if isinstance(expires, bool) or not isinstance(expires, int):
@@ -322,7 +325,16 @@ def _time(data: dict, key: str) -> float:
     value = data.get(key, 0.0)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ConfigError(f"{key} must be a time")
-    return float(value)
+    return _stamp(value, key)
+
+
+def _stamp(value: float, what: str) -> float:
+    """A stamp as saved. One outside the valid range (an infinity adopted from a member before 2.1 checked) is
+    brought back to MAX_STAMP, where later changes can still be stamped after it (see group.valid_stamp)."""
+    if valid_stamp(value):
+        return float(value)
+    log.warning("%s was stamped %r, out of range: using %.0f instead", what, value, MAX_STAMP)
+    return 0.0 if math.isnan(value) or value < 0 else MAX_STAMP
 
 
 def load(path: Path = DEFAULT_PATH) -> Config:

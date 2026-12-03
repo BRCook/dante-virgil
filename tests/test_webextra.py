@@ -193,3 +193,28 @@ def test_the_login_page_escapes_the_host_it_was_asked_for():
 
     page = asyncio.run(scenario())
     assert "<script>" not in page and "&lt;script&gt;" in page
+
+
+def test_nothing_from_netaudios_ui_can_be_framed():
+    """Every reply: the login page, netaudio's pages, and its streamed events."""
+    fake = FakeNetaudio()
+
+    async def scenario():
+        upstream_runner, upstream = await _serve(fake.app())
+        proxy_runner, proxy = await _serve(netaudio_app(lambda token: token == "good", upstream=upstream))
+        try:
+            seen = []
+            async with aiohttp.ClientSession() as session:
+                for path, cookies in (("/", {}), ("/?view=devices", {"virgil_session": "good"}),
+                                      ("/events", {"virgil_session": "good"})):
+                    async with session.get(f"{proxy}{path}", cookies=cookies) as reply:
+                        await reply.read()
+                        seen.append((reply.headers.getall("Content-Security-Policy", []),
+                                     reply.headers.get("X-Content-Type-Options")))
+            return seen
+        finally:
+            await proxy_runner.cleanup()
+            await upstream_runner.cleanup()
+
+    for policies, nosniff in asyncio.run(scenario()):
+        assert "frame-ancestors 'none'" in policies and nosniff == "nosniff"

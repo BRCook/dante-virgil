@@ -20,7 +20,7 @@ import hashlib
 import json
 from typing import Any
 
-from virgil.group import HEX_ID, Group, GroupError, Member, Removed
+from virgil.group import Group, GroupError, HEX_ID, Member, Removed, valid_stamp
 from virgil.tls import TlsError, fingerprint, member_cert
 
 MAX_ENTRIES = 64  # members and removals together: far more than any deployment needs
@@ -58,7 +58,7 @@ def parse(data: Any, group_id: str) -> tuple[dict[str, Member], dict[str, Remove
             raise GroupError("a bad member list")
         name, cert, changed = entry.get("name"), entry.get("cert"), entry.get("changed", 0.0)
         if not (isinstance(name, str) and 1 <= len(name) <= 64 and isinstance(cert, str)
-                and isinstance(changed, (int, float)) and not isinstance(changed, bool)):
+                and valid_stamp(changed)):
             raise GroupError("a bad member list")
         try:
             cert = member_cert(cert)
@@ -70,7 +70,7 @@ def parse(data: Any, group_id: str) -> tuple[dict[str, Member], dict[str, Remove
         if not (isinstance(virgil_id, str) and HEX_ID.match(virgil_id) and isinstance(entry, dict)):
             raise GroupError("a bad member list")
         changed, fp, by = entry.get("changed"), entry.get("fingerprint"), entry.get("by")
-        if not isinstance(changed, (int, float)) or isinstance(changed, bool) or not (fp is None or isinstance(fp, str)) \
+        if not valid_stamp(changed) or not (fp is None or isinstance(fp, str)) \
                 or not (by is None or (isinstance(by, str) and HEX_ID.match(by))):
             raise GroupError("a bad member list")
         removed[virgil_id] = Removed(float(changed), fp, by)

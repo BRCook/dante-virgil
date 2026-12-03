@@ -188,9 +188,20 @@ def test_trim(tmp_path):
 
 
 def test_ntp_hardware_timestamps_only_on_hardware(tmp_path):
-    generated = _prepare(tmp_path, _follower(ntp_hwtimestamp="enp1s0"))
+    generated = _prepare(tmp_path, _follower("enp191s0", ntp_hwtimestamp="enp1s0"))
     assert "hwtimestamp enp1s0 rxfilter all" in (generated / "chrony.conf").read_text()
-    generated = _prepare(tmp_path, _follower(ntp_hwtimestamp="enp5s0"))  # software only: ignored
+    generated = _prepare(tmp_path, _follower("enp191s0", ntp_hwtimestamp="enp5s0"))  # software only: ignored
+    assert "hwtimestamp" not in (generated / "chrony.conf").read_text()
+
+
+def test_ntp_hardware_timestamps_never_on_the_ptp_nic(tmp_path, monkeypatch):
+    """virgil-root checks this itself: ptp4l and chrony can't both use a NIC's hardware timestamps."""
+    generated = _prepare(tmp_path, _follower("enp1s0", ntp_hwtimestamp="enp1s0"))  # the PTP interface itself
+    assert "hwtimestamp" not in (generated / "chrony.conf").read_text()
+    # Another port of the same card, sharing its hardware clock (PHC 0)
+    monkeypatch.setitem(INTERFACES, "enp1s1",
+                        Interface("enp1s1", "ff:ff", "igc", True, True, TimestampingInfo(HARDWARE, 0, 3, 3)))
+    generated = _prepare(tmp_path, _follower("enp1s0", ntp_hwtimestamp="enp1s1"))
     assert "hwtimestamp" not in (generated / "chrony.conf").read_text()
 
 
@@ -229,6 +240,19 @@ def test_dhcpnames(tmp_path):
     request.write_text(json.dumps({"ptp_interface": "enp1s0; reboot", "mgmt_interface": None}))
     assert dhcpnames(request, interfaces, "x", conf, no_commands) == 1
     assert dhcpnames(request, tmp_path / "missing", "x", conf, no_commands) == 0  # no ifupdown: nothing to do
+    # No request yet: an empty one, nothing to name, and no error
+    assert dhcpnames(tmp_path / "no-request.json", interfaces, "x", conf, no_commands) == 0
+
+
+def test_a_missing_file_is_told_apart_from_an_unsafe_one(tmp_path):
+    from virgil.files import UnsafeFileError, read_small_file
+
+    with pytest.raises(FileNotFoundError):
+        read_small_file(tmp_path / "missing", 100)
+    (tmp_path / "real").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    with pytest.raises(UnsafeFileError):
+        read_small_file(tmp_path / "link", 100)
 
 
 def test_dhcpnames_also_handles_the_default_route(tmp_path):

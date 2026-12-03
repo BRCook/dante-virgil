@@ -19,6 +19,33 @@ MAX_WARNING_LENGTH = 200
 MAX_DEVICES = 16
 MAX_ALERTS = 16
 MAX_DEVICES_BYTES = 16 * 1024
+# The longest text the sender puts in any one field of a device or an alert (see fit).
+MAX_FIELD = 200
+
+
+def _shorten(value: Any) -> Any:
+    if isinstance(value, str):
+        return value[:MAX_FIELD]
+    if isinstance(value, list | tuple):
+        return [_shorten(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _shorten(v) for k, v in value.items()}
+    return value
+
+
+def fit(items: list, max_items: int, max_bytes: int = MAX_DEVICES_BYTES) -> tuple:
+    """Devices or alerts as a sender may put them in a heartbeat: every text shortened to MAX_FIELD, and trailing
+    entries dropped until the list fits within decode's limits. Names and alert text come from the Dante network,
+    and one that's too long would otherwise get every heartbeat refused, and this Virgil counted as lost."""
+    fitted = [_shorten(item) for item in items[:max_items]]
+    while fitted and len(json.dumps(fitted)) > max_bytes:
+        fitted.pop()
+    return tuple(fitted)
+
+
+def fit_warnings(warnings: list[str]) -> tuple[str, ...]:
+    """PTP warnings as decode accepts them: at most MAX_WARNINGS, each at most MAX_WARNING_LENGTH long."""
+    return tuple(w[:MAX_WARNING_LENGTH] for w in warnings[:MAX_WARNINGS])
 
 
 class HeartbeatError(Exception):

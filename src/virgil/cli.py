@@ -518,6 +518,8 @@ def cmd_group_invite(args: argparse.Namespace) -> int:
         raise CliError("this Virgil isn't in a group. Create one with 'virgilctl group create'")
     if config.mgmt_interface is None:
         raise CliError("choose a management interface first: virgilctl config set mgmt_interface <name>")
+    if not 1 <= args.minutes <= 24 * 60:
+        raise CliError("--minutes must be between 1 and 1440")
     addresses = ipv4_addresses(config.mgmt_interface)
     if not addresses:
         raise CliError(f"{config.mgmt_interface} has no IP address")
@@ -984,7 +986,7 @@ def cmd_trim(args: argparse.Namespace) -> int:
 
     try:
         trim = round(float(args.ppm) * 1000)
-    except ValueError as error:
+    except (ValueError, OverflowError) as error:  # "nan", or "inf" and its kin
         raise CliError("the trim must be a number of ppm, such as +2.5") from error
     if abs(trim) > 1_000_000:
         raise CliError("the trim must be within ±1000 ppm")
@@ -1021,7 +1023,7 @@ def _find_device_mac(who: str, args: argparse.Namespace) -> tuple[str, str]:
             return device["mac"], _clean(device.get("name") or device["mac"])
     if mac is not None:
         return mac, mac
-    names = ", ".join(d.get("name", "?") for d in devices) or "none"
+    names = ", ".join(_clean(d.get("name") or "?") for d in devices) or "none"  # names from the network
     raise CliError(f"no local Dante device called {who} (local devices: {names})")
 
 
