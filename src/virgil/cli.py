@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import ssl
+import os
 import subprocess
 import sys
 import time
@@ -904,6 +905,70 @@ def _check_settled(config, args: argparse.Namespace) -> None:
 # password
 
 
+def cmd_upgrade(args: argparse.Namespace) -> int:
+    """Install the newest release here, after checking it and asking (see virgil.upgrade)."""
+    import shutil
+    import tempfile
+
+    from virgil import upgrade
+    from virgil.updates import parse_version
+
+    if os.geteuid() != 0:
+        raise CliError("upgrading installs a package: run it with sudo")
+    if parse_version(__version__) is None:
+        raise CliError(f"this Virgil's version is {__version__!r}, not a release: upgrade it from its source instead")
+    try:
+        status = fetch_status(args.tls_dir)
+    except (CliError, OSError):
+        status = None  # virgild isn't running, or has no certificate yet: nothing to interrupt
+    if status and (status.get("recording") or {}).get("active"):
+        raise CliError("a logging session is running here, and upgrading restarts virgild: stop it first")
+    try:
+        release = upgrade.latest_release(__version__)
+    except upgrade.UpgradeError as error:
+        raise CliError(str(error)) from None
+    if not release["available"]:
+        print(f"This Clock Box already runs Virgil {__version__}, the newest release.")
+        return 0
+    try:
+        arch = upgrade.architecture()
+    except upgrade.UpgradeError as error:
+        raise CliError(str(error)) from None
+    print(f"This Clock Box runs Virgil {__version__}. Virgil {release['latest']} is available:")
+    print(f"  {release['url']}")
+    print("Upgrading restarts virgild. The timing services keep running: audio isn't interrupted.")
+    if not confirm(f"Install Virgil {release['latest']} now?", False, False):
+        raise CliError("not upgraded")
+
+    folder = Path(tempfile.mkdtemp(prefix="virgil-upgrade-"))  # 0700, root's: nothing else can swap the file
+    try:
+        try:
+            package = upgrade.download_and_check(folder, release, arch, __version__)
+        except upgrade.UpgradeError as error:
+            raise CliError(str(error)) from None
+        if subprocess.run(["/usr/bin/apt-get", "install", "-y", str(package)]).returncode != 0:
+            raise CliError(f"apt couldn't install Virgil {release['latest']}: this Clock Box still runs {__version__}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+    print("Waiting for virgild to restart...")
+    for _ in range(30):
+        time.sleep(2)
+        try:
+            after = fetch_status(args.tls_dir)
+        except CliError:
+            continue
+        if after.get("version") == release["latest"]:
+            print(f"Upgraded to Virgil {release['latest']}.")
+            for name, version in upgrade.older_members(after, release["latest"]):
+                print(f"{_clean(name)} still runs Virgil {_clean(version)}: upgrade it with sudo virgilctl upgrade there.")
+            return 0
+    previous = upgrade.download_url(f"v{__version__}", upgrade.package_name(__version__, arch))
+    raise CliError(f"Virgil {release['latest']} is installed, but virgild hasn't come back reporting it. Check it with "
+                   f"systemctl status dante-virgil. To go back to {__version__}, download {previous} and install it "
+                   "with sudo apt install ./<file>")
+
+
 def cmd_password(args: argparse.Namespace) -> int:
     import getpass
 
@@ -1100,6 +1165,9 @@ def build_parser() -> argparse.ArgumentParser:
     role_commands.add_parser("stop", help="stop the timing services")
     role_commands.add_parser("show", help="show the current role")
     role.set_defaults(func=cmd_role)
+
+    upgrade = commands.add_parser("upgrade", help="install Virgil's newest release on this Clock Box, after asking")
+    upgrade.set_defaults(func=cmd_upgrade)
 
     password = commands.add_parser("password", help="set the web UI's password, which is needed to change things")
     password.add_argument("--clear", action="store_true", help="remove it, making the web UI read-only")

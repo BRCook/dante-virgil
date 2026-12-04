@@ -143,6 +143,7 @@ virgilctl status               # Both Clock Boxes, their Dante devices, and any 
 virgilctl events               # Recent alerts and events
 virgilctl trim                 # The trim, and each Dante device's frequency offset
 sudo virgilctl role lead       # Make this Clock Box the leader
+sudo virgilctl upgrade         # Install the newest release on this Clock Box
 ```
 
 ## Documentation

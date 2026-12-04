@@ -727,6 +727,7 @@ The group API is on port 8741, and only accepts connections from other members \
 | `device <device> [ptpv2\|aes67] [on\|off]` | Show or change a local Dante device's enforce settings. |
 | `trim [ppm]` | Show the trim and each Dante device's frequency offset, or set the trim. |
 | `password [--clear]` | Set (or clear) the web UI's password. |
+| `upgrade` | Install Virgil's newest release on this Clock Box \[see [Checking for Updates](#checking-for-updates)\]. |
 | `tls init`, `show`, `import-web`, `remove-web` | Manage certificates. |
 
 ## Installation
@@ -770,7 +771,9 @@ For Clock Boxes without internet access, each release also has an offline bundle
 
 ### Checking for Updates
 
-Once a day, while the `check_updates` setting is on (as it is by default), `virgild` asks GitHub for Virgil's latest release. It also checks a minute after starting, and as soon as the setting is turned back on. If a new release is available, Virgil will alert you. There is no option to download an update from within Virgil; as a critical piece of production infrastructure, Virgil should only be updated manually.
+Once a day, while the `check_updates` setting is on (as it is by default), `virgild` asks GitHub for Virgil's latest release. It also checks a minute after starting, and as soon as the setting is turned back on. If a new release is available, Virgil will alert you. Virgil never installs an update by itself; as a critical piece of production infrastructure, Virgil should only be updated by a person.
+
+`sudo virgilctl upgrade` installs the newest release on the Clock Box it runs on. It only installs this project's latest release (if it's newer than the version running). The download is checked against the release's `SHA256SUMS`. It refuses while a logging session is running, as an update would break the log. Like installing by hand, it restarts `virgild` but not the timing services, and audio isn't interrupted. Each Clock Box in a group must be upgraded separately.
 
 ## Testing
 
