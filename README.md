@@ -136,6 +136,8 @@ Every Clock Box serves the same web UI, showing the whole group. Without the pas
 | **Events**       | Alerts, and what the group did: joins, leaves, new leaders, the time being set, and PTPv1 switching. |
 | **Group**        | Invites, joining, and the other Clock Boxes.                                                         |
 
+You can also replay a saved log on any device, without a Clock Box, in the [web replayer](https://brcook.github.io/dante-virgil/). The log stays on your device: your browser reads it.
+
 Everything is available in the CLI:
 
 ```bash

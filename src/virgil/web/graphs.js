@@ -303,6 +303,7 @@ async function loadGraphs() {
     replayLoad();  // the replayed moment, with the window just chosen (see replay.js)
     return;
   }
+  if (webReplayer) return;  // only replays
   try {
     const reply = await fetch(`/api/v1/graphs?window=${graphWindow}`, { credentials: "same-origin", cache: "no-store" });
     graphData = await reply.json();

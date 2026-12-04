@@ -612,6 +612,8 @@ Additionally, Virgil will compile the results into a summary. For every measurem
 
 The **Replay** button beside a saved log shows the page as it was at any moment of the session, as if it were live. A timeline across the top of the page shows the whole session at a glance (each Dante device's worst-flow latency, with late packets in red, and notes, alerts and the group's events marked along the bottom); clicking or dragging along it moves through the session. The status sections move in two-second steps, as status was logged, while the graphs are at full resolution.
 
+The [web replayer](https://brcook.github.io/dante-virgil/) replays a saved log on any device, without a Clock Box. It's the same page, built from `replayer/` and published on GitHub Pages, with `offline.js` answering the page's requests in the browser: it reads the log you open, keeps each Virgil's status, graphs, events, notes and summary, and draws each moment's graphs exactly as virgild does. The page's Content Security Policy refuses every connection (`connect-src 'none'`): the log stays on the device that opened it. With a group's log, **View from** chooses which Virgil's page to show.
+
 ## Setting the Time
 
 A Virgil's system clock and the clock it serves to Dante devices are, in effect, the same clock. On the leader, the system clock follows the PHC, which is the PTP time every Dante device follows; setting the time of day therefore moves the Dante devices' clock with it. Every device then has to re-lock, which interrupts audio for a few seconds.

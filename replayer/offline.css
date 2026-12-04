@@ -1,0 +1,11 @@
+/* The web replayer's opening screen (see offline.js). Everything else is the page's style.css. */
+
+.offline-empty main > :not(.offline-open), .offline-empty .units { display: none; }
+.offline-open { max-width: 40rem; margin: 3rem auto 0; }
+.offline-open h2 { margin-top: 0; }
+.offline-drop { display: block; margin: 1.2rem 0; padding: 2.2rem 1rem; text-align: center; cursor: pointer;
+  border: 2px dashed var(--line); border-radius: var(--radius-node); color: var(--muted); }
+.offline-drop:hover, .offline-drop:focus-within, .offline-dragging .offline-drop { border-color: var(--focus); color: var(--ink); }
+.offline-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.offline-drop span { font-weight: 600; }
+.offline-open a { color: var(--focus); }

@@ -60,6 +60,10 @@ function exitReplay() {
   document.getElementById("replay").hidden = true;
   replace("replay");
   forgetRendered();
+  if (webReplayer) {
+    webReplayer.exit();
+    return;
+  }
   refresh();
   loadGraphs();
 }
@@ -224,13 +228,14 @@ function renderReplay() {
     el("div", { class: "replay-head" },
       el("strong", {}, "Replaying"), el("span", { class: "replay-name" }, replaying.name),
       el("span", { id: "replay-time", class: "replay-time" }),
-      el("button", { class: "primary", onclick: exitReplay }, "Back to live")),
+      el("button", { class: "primary", onclick: exitReplay }, webReplayer ? "Open another log" : "Back to live")),
     strip,
     el("div", { class: "replay-controls" },
       step(-60, "−1 min"), step(-10, "−10 s"),
       el("button", { id: "replay-play", onclick: () => setPlaying(!replaying.playing) }, "Play"),
       step(10, "+10 s"), step(60, "+1 min"), speed,
       el("label", { class: "replay-jump" }, "Jump to: ", jump),
+      ...(webReplayer ? webReplayer.controls() : []),
       el("span", { id: "replay-quiet", class: "hint" })));
   requestAnimationFrame(drawReplayStrip);
   updateReplayTime();

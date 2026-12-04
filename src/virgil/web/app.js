@@ -9,6 +9,8 @@ const QUIET_AFTER = 5;
 let status = null;
 let session = { logged_in: false, password_set: false };
 let replaying = null;  // a saved log being replayed (see replay.js): the page shows its moment, not live
+// The web replayer (see replayer/offline.js): the page without a Virgil, replaying a log opened in the browser.
+const webReplayer = typeof virgilOffline === "undefined" ? null : virgilOffline;
 let lastInvite = null;
 // What's been typed into each text field. A refresh keeps it.
 const drafts = {};
@@ -306,14 +308,14 @@ function renderThisVirgil() {
   if (status.waiting_for_network) facts.push("Waiting for the management network before electing");
   if (status.observing) facts.push("Observing only: roles are set by hand with virgilctl");
   parts.push(el("div", { class: "facts" }, facts.map((f) => el("p", {}, f))));
-  if (!can) {
+  if (!can && !webReplayer) {
     parts.push(el("p", { class: "hint" }, session.password_set ? "Log in to make changes."
       : "Changes are off until a password is set: sudo virgilctl password"));
   }
 
   const actions = el("div", { class: "row" });
   const netaudio = status.netaudio;
-  if (netaudio && netaudio.ui_port) {
+  if (netaudio && netaudio.ui_port && !webReplayer) {
     // netaudio's UI only listens on the management interface: link to that address.
     const mgmt = status.addresses || [];
     const host = mgmt.includes(location.hostname) || !mgmt.length ? location.hostname : mgmt[0];
@@ -362,10 +364,10 @@ function renderThisVirgil() {
     : "No automatic changes yet."));
 
   parts.push(...ptpv1Section(can));
-  parts.push(...timeSection(can));
+  if (!webReplayer) parts.push(...timeSection(can));  // the clocks of a Virgil and this device, now
   parts.push(...softwareSection(can));
   // Two columns on a wide screen: running this Virgil on the left, setting it up on the right.
-  const setup = [...interfacesSection(can), ...certificateSection()];
+  const setup = [...(webReplayer ? [] : interfacesSection(can)), ...certificateSection()];
   replace("this-virgil", el("div", { class: "this-columns" },
     el("div", { class: "this-column" }, parts), el("div", { class: "this-column" }, setup)));
 }
@@ -1324,6 +1326,10 @@ async function loadSession() {
 }
 
 setUpUnits();
-loadSession().then(loadInterfaces).then(measureTime).then(refresh);
-setInterval(measureTime, 30000);
-setInterval(refresh, REFRESH_MS);
+if (webReplayer) {
+  webReplayer.start();
+} else {
+  loadSession().then(loadInterfaces).then(measureTime).then(refresh);
+  setInterval(measureTime, 30000);
+  setInterval(refresh, REFRESH_MS);
+}
