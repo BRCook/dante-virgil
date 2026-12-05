@@ -218,11 +218,11 @@ multidict==7.2.1 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64
     # via
     #   aiohttp
     #   yarl
-netaudio @ https://github.com/BRCook/netaudio/releases/download/v2.3.1/netaudio-2.3.1-py3-none-manylinux_2_28_aarch64.whl ; platform_machine == 'aarch64' and sys_platform == 'linux' \
-    --hash=sha256:e97fc8bc6af17f7684688fa59697f3f07862588eceeeeccc5f34419a8857e234
+netaudio @ https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_aarch64.whl ; platform_machine == 'aarch64' and sys_platform == 'linux' \
+    --hash=sha256:e729eb5bc109fb5556ebcd889b25f22fa2935f827849499ba50429745e55761d
     # via dante-virgil
-netaudio @ https://github.com/BRCook/netaudio/releases/download/v2.3.1/netaudio-2.3.1-py3-none-manylinux_2_28_x86_64.whl ; platform_machine == 'x86_64' and sys_platform == 'linux' \
-    --hash=sha256:e199a6a0ae35b8067634ba4bb71c630914cf439fe3c768bf8955f20333a0cbf7
+netaudio @ https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_x86_64.whl ; platform_machine == 'x86_64' and sys_platform == 'linux' \
+    --hash=sha256:d41f64dbf5c5fb7ae70dcd1003a47deeafaa50d5ee2127e68ba269b937c46ff4
     # via dante-virgil
 numpy==2.5.4 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' \
     --hash=sha256:0f02a46e49cfb6c73bdb7aea1c0d3461dbae9aba613542b65f657cd3d17b9fab \
