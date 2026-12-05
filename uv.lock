@@ -187,12 +187,12 @@ wheels = [
 
 [[package]]
 name = "dante-virgil"
-version = "2.1.0"
+version = "2.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
-    { name = "netaudio", version = "2.4.0", source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_aarch64.whl" }, marker = "platform_machine != 'x86_64'" },
-    { name = "netaudio", version = "2.4.0", source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_x86_64.whl" }, marker = "platform_machine == 'x86_64'" },
+    { name = "netaudio", version = "2.4.1", source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_aarch64.whl" }, marker = "platform_machine != 'x86_64'" },
+    { name = "netaudio", version = "2.4.1", source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_x86_64.whl" }, marker = "platform_machine == 'x86_64'" },
     { name = "tomli-w" },
     { name = "zeroconf" },
 ]
@@ -205,9 +205,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.9" },
-    { name = "netaudio", marker = "platform_machine != 'aarch64' and platform_machine != 'x86_64'", specifier = "==2.4.0" },
-    { name = "netaudio", marker = "platform_machine == 'aarch64'", url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_aarch64.whl" },
-    { name = "netaudio", marker = "platform_machine == 'x86_64'", url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_x86_64.whl" },
+    { name = "netaudio", marker = "platform_machine != 'aarch64' and platform_machine != 'x86_64'", specifier = "==2.4.1" },
+    { name = "netaudio", marker = "platform_machine == 'aarch64'", url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_aarch64.whl" },
+    { name = "netaudio", marker = "platform_machine == 'x86_64'", url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_x86_64.whl" },
     { name = "tomli-w", specifier = ">=1.0" },
     { name = "zeroconf", specifier = ">=0.131" },
 ]
@@ -365,8 +365,8 @@ wheels = [
 
 [[package]]
 name = "netaudio"
-version = "2.4.0"
-source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_aarch64.whl" }
+version = "2.4.1"
+source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_aarch64.whl" }
 resolution-markers = [
     "platform_machine == 'aarch64' and sys_platform == 'linux'",
 ]
@@ -386,7 +386,7 @@ dependencies = [
     { name = "zeroconf" },
 ]
 wheels = [
-    { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:e729eb5bc109fb5556ebcd889b25f22fa2935f827849499ba50429745e55761d" },
+    { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:e6d1c169b69721710e3ae569686a6012f724afe65c6cbe8ef82b4c7cbdd59a98" },
 ]
 
 [package.metadata]
@@ -415,8 +415,8 @@ provides-extras = ["capture", "dbus", "redis"]
 
 [[package]]
 name = "netaudio"
-version = "2.4.0"
-source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_x86_64.whl" }
+version = "2.4.1"
+source = { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_x86_64.whl" }
 resolution-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
@@ -436,7 +436,7 @@ dependencies = [
     { name = "zeroconf" },
 ]
 wheels = [
-    { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.0/netaudio-2.4.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:d41f64dbf5c5fb7ae70dcd1003a47deeafaa50d5ee2127e68ba269b937c46ff4" },
+    { url = "https://github.com/BRCook/netaudio/releases/download/v2.4.1/netaudio-2.4.1-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:1926ab2e01d667df2b9dc3148004031293ecca205adf5615d947610a7d9c93ec" },
 ]
 
 [package.metadata]
