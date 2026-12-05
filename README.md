@@ -156,6 +156,7 @@ sudo virgilctl upgrade         # Install the newest release on this Clock Box
 | [Configuration](docs/design.md#configuration) | Every setting in `/etc/dante-virgil/virgil.toml`. |
 | [virgilctl](docs/design.md#virgilctl) | Every command. |
 | [API](docs/design.md#apis) | The web UI's API, for monitoring tools. |
+| [Radio performance](docs/radio.md) | Tuning Dante's flows for a wireless radio. |
 | [wireless-dante](https://github.com/BRCook/wireless-dante) | Where this started, and why any of it works. |
 
 ## Tested hardware
