@@ -2218,14 +2218,8 @@ class Daemon:
 
     @property
     def mdns_host(self) -> str:
-        """The host name in this Virgil's mDNS advert.
-
-        It isn't the machine's hostname: netaudio publishes that on the PTP
-        interface, and a lookup would then return the PTP interface's address
-        as well as the management interface's. Nothing else publishes this
-        name, and it only resolves to the management interface.
-        """
-        return f"virgil-{self.config.id[:12]}"
+        """The host name in this Virgil's mDNS advert (see discovery.mdns_host)."""
+        return discovery.mdns_host(self.config.id)
 
     async def check_network(self) -> None:
         """Follow the management interface's addresses, (re)starting discovery when they change."""

@@ -65,7 +65,7 @@ def test_a_key_that_doesnt_belong(ca):
 def test_import_show_and_remove(ca, tls_dir, monkeypatch, capsys):
     restarts = []
     monkeypatch.setattr(cli, "_restart_virgild", lambda: restarts.append(True))
-    monkeypatch.setattr(cli, "_own_names", lambda: ["debian-server-1", "10.10.100.253"])
+    monkeypatch.setattr(cli, "_own_names", lambda config=None: ["debian-server-1", "10.10.100.253"])
     args = ["--tls-dir", str(tls_dir), "tls", "import-web", "--cert", str(ca / "fullchain.pem"),
             "--key", str(ca / "leaf.key"), "--yes", "--owner", ""]
     assert cli.main(args) == 0
@@ -139,3 +139,24 @@ def test_a_symlink_for_the_web_folder_is_refused(ca, tls_dir, tmp_path):
     with pytest.raises(tls.TlsError, match="isn't a plain directory"):
         tls.remove_web(tls_dir)
     assert list(elsewhere.iterdir()) == []
+
+
+def test_the_names_browsers_find_a_virgil_by(tmp_path, monkeypatch):
+    """Its mDNS name and management lease name come first; hostname.local is left out."""
+    from virgil import config as config_file
+    from virgil.discovery import mdns_host
+
+    config = config_file.Config(id="a1b2c3d4e5f6a7b8c9d0", name="Box A")
+    config_file.save(config, tmp_path / "virgil.toml")
+    monkeypatch.setattr("socket.gethostname", lambda: "box-a")
+    names = cli._own_names(tmp_path / "virgil.toml")
+    assert names[:3] == ["virgil-a1b2c3d4e5f6.local", "box-a-mgmt", "box-a"] and "box-a.local" not in names
+    assert mdns_host(config.id) == "virgil-a1b2c3d4e5f6"
+
+
+def test_a_lease_name_with_the_networks_domain_counts(tmp_path):
+    """A certificate for box-a-mgmt.lan covers box-a-mgmt, as a router with lease names in DNS serves it."""
+    info = {"names": ["DNS:virgil-a1b2c3d4e5f6.local", "DNS:box-a-mgmt.lan", "DNS:box-b-mgmt.lan", "IP Address:10.0.0.5"]}
+    own = ["virgil-a1b2c3d4e5f6.local", "box-a-mgmt", "box-a", "10.0.0.5"]
+    assert cli._covered(info, own) == ["virgil-a1b2c3d4e5f6.local", "10.0.0.5", "box-a-mgmt.lan"]
+    assert cli._covered({"names": ["DNS:box-b-mgmt.lan"]}, own) == []

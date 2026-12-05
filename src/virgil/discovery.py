@@ -20,6 +20,17 @@ from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZerocon
 from virgil.heartbeat import VIRGIL_ID
 
 SERVICE_TYPE = "_dante-virgil._tcp.local."
+
+
+def mdns_host(virgil_id: str) -> str:
+    """The host name in a Virgil's mDNS advert, before `.local`.
+
+    It isn't the machine's hostname: netaudio publishes that on the PTP
+    interface, and a lookup would then return the PTP interface's address
+    as well as the management interface's. Nothing else publishes this
+    name, and it only resolves to the management interface.
+    """
+    return f"virgil-{virgil_id[:12]}"
 log = logging.getLogger("virgild.discovery")
 
 

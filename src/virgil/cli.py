@@ -410,13 +410,25 @@ def cmd_tls_show(args: argparse.Namespace) -> int:
     return 0
 
 
-def _own_names() -> list[str]:
-    """Names and addresses people might browse to this Virgil by."""
+def _own_names(config_path: Path | None = None) -> list[str]:
+    """Names and addresses people might browse to this Virgil by.
+
+    First its mDNS name, and the name of its management interface's DHCP lease (see
+    virgil-root dhcpnames). The machine's hostname.local is left out: netaudio publishes
+    it on the PTP interface, where it can resolve to the PTP interface's address.
+    """
     import socket
 
+    from virgil.discovery import mdns_host
     from virgil.interfaces import ipv4_addresses, list_interfaces
 
-    names = [socket.gethostname(), f"{socket.gethostname()}.local"]
+    hostname = socket.gethostname()
+    names = []
+    try:
+        names.append(f"{mdns_host(config_file.load(config_path or config_file.DEFAULT_PATH).id)}.local")
+    except (OSError, config_file.ConfigError):
+        pass
+    names += [f"{hostname}-mgmt", hostname]
     try:
         names += [socket.getfqdn()]
         for interface in list_interfaces():
@@ -424,6 +436,24 @@ def _own_names() -> list[str]:
     except OSError:
         pass
     return [n for i, n in enumerate(names) if n and n not in names[:i]]
+
+
+def _covered(info: dict, own: list[str]) -> list[str]:
+    """Which of this Virgil's names a certificate covers.
+
+    A name without a domain also counts with one: box-a-mgmt.lan, from a router that
+    puts its DHCP leases in DNS, covers box-a-mgmt.
+    """
+    from virgil import tls as tls_module
+
+    found = [n for n in own if tls_module.covers(info, n)]
+    bare = {n.lower() for n in own if "." not in n}
+    for entry in info["names"]:
+        kind, _, value = entry.partition(":")
+        value = value.strip().lower()
+        if kind == "DNS" and "." in value and value.split(".", 1)[0] in bare and value not in found:
+            found.append(value)
+    return found
 
 
 def cmd_tls_import_web(args: argparse.Namespace) -> int:
@@ -448,8 +478,8 @@ def cmd_tls_import_web(args: argparse.Namespace) -> int:
     if not info["names"]:
         print("Warning: the provided certificate has no subject alternative names. Browsers will not accept it.")
     else:
-        own = _own_names()
-        covered = [n for n in own if tls_module.covers(info, n)]
+        own = _own_names(args.config)
+        covered = _covered(info, own)
         if covered:
             print(f"It covers this Virgil as: {', '.join(covered)}")
         else:
