@@ -1,10 +1,10 @@
-# Tuning a radio link
+# Tuning a wireless radio
  
 > **DISCLAIMER**
 > 
 > This guide is general information. It is not advice for your radios or your Dante devices, and nothing in here promises that a particular choice of settings will work for you. Every system behaves differently: test yours before you rely on it, and have a plan for when it fails. Like Virgil, this guide comes with no warranty of any kind, and its authors accept no responsibility for anything that follows from using it. See sections 15 and 16 of the [licence](../LICENSE).
  
-Virgil keeps the clocks on each side of a radio link in step. The audio still has to cross the link, and how a Dante device stuffs audio into packets decides whether it crosses cleanly. This guide covers the four settings that control the packing.
+Virgil keeps the clocks on each side of a wireless bridge in step. The audio still has to cross the bridge, and how a Dante device stuffs audio into packets decides whether it crosses cleanly. This guide covers the four settings that control the packing.
  
 Where to find the settings, and which device decides what, is in netaudio's [flow performance guide](https://github.com/BRCook/netaudio/blob/master/docs/flow-performance.md).
  
