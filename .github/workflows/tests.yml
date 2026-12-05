@@ -1,10 +1,11 @@
 # Run the test suite on Debian 13, as the Clock Boxes run it: on every push and pull request, and before every
-# release (the Release workflow calls this one, and builds nothing unless it passes).
+# release (the Release workflow calls this one, and builds nothing unless it passes). Dependabot's branches are
+# tested once, through their pull requests.
 name: Tests
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore: ["dependabot/**"]
   pull_request:
   workflow_call:
 
