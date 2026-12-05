@@ -119,9 +119,9 @@ function showMoment(moment) {
     status = { ...own.status, events };
   }
   graphData = { window: moment.window, series: moment.series };
+  replaying.shown = moment.t;  // before drawing: the Logging section counts its time to this moment
   render();
   renderGraphs();
-  replaying.shown = moment.t;
   drawReplayStrip();
   updateReplayTime();
   if (replaying.playing) playNext();

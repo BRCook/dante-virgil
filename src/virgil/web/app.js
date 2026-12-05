@@ -11,6 +11,8 @@ let session = { logged_in: false, password_set: false };
 let replaying = null;  // a saved log being replayed (see replay.js): the page shows its moment, not live
 // The web replayer (see replayer/offline.js): the page without a Virgil, replaying a log opened in the browser.
 const webReplayer = typeof virgilOffline === "undefined" ? null : virgilOffline;
+// The web replayer shows each setting as text, without the controls that change a Virgil.
+const showControls = !webReplayer;
 let lastInvite = null;
 // What's been typed into each text field. A refresh keeps it.
 const drafts = {};
@@ -308,14 +310,14 @@ function renderThisVirgil() {
   if (status.waiting_for_network) facts.push("Waiting for the management network before electing");
   if (status.observing) facts.push("Observing only: roles are set by hand with virgilctl");
   parts.push(el("div", { class: "facts" }, facts.map((f) => el("p", {}, f))));
-  if (!can && !webReplayer) {
+  if (!can && !replaying) {
     parts.push(el("p", { class: "hint" }, session.password_set ? "Log in to make changes."
       : "Changes are off until a password is set: sudo virgilctl password"));
   }
 
   const actions = el("div", { class: "row" });
   const netaudio = status.netaudio;
-  if (netaudio && netaudio.ui_port && !webReplayer) {
+  if (netaudio && netaudio.ui_port && !replaying) {
     // netaudio's UI only listens on the management interface: link to that address.
     const mgmt = status.addresses || [];
     const host = mgmt.includes(location.hostname) || !mgmt.length ? location.hostname : mgmt[0];
@@ -336,12 +338,15 @@ function renderThisVirgil() {
       if (confirm(`Stop ${status.name}'s timing services? Its Dante devices will lose their clock.`)) act("/api/v1/stop");
     } }, "Stop timing"));
   }
-  parts.push(actions);
+  if (showControls) parts.push(actions);
 
   parts.push(el("h3", {}, "Trim"));
+  if (!showControls) {
+    parts.push(el("p", {}, `${ppm(status.trim_ppb || 0)}, ${auto.enabled ? "adjusted automatically" : "set by hand"}`));
+  }
   const trimField = draft("trim", "input", { type: "number", step: "0.1", "aria-label": "Trim in ppm",
     disabled: !can }, ((status.trim_ppb || 0) / 1000).toFixed(3));
-  parts.push(el("div", { class: "row" },
+  if (showControls) parts.push(el("div", { class: "row" },
     el("label", {}, trimField, " ppm"),
     el("button", { disabled: !can, onclick: () => {
       const value = Number(trimField.value);
@@ -354,7 +359,7 @@ function renderThisVirgil() {
         onchange: (event) => act("/api/v1/auto-trim", { enabled: event.target.checked },
           event.target.checked ? "Auto-trim on" : "Auto-trim off") }),
       "Adjust automatically")));
-  if (status.group) {
+  if (status.group && showControls) {
     parts.push(el("p", { class: "hint" }, "Automatic adjustment is shared by every Virgil in the group."));
   }
   const last = auto.last;
@@ -364,10 +369,11 @@ function renderThisVirgil() {
     : "No automatic changes yet."));
 
   parts.push(...ptpv1Section(can));
-  if (!webReplayer) parts.push(...timeSection(can));  // the clocks of a Virgil and this device, now
+  // A replay leaves out what describes this Virgil now: its clock against this device's, and its interfaces.
+  if (!replaying) parts.push(...timeSection(can));
   parts.push(...softwareSection(can));
   // Two columns on a wide screen: running this Virgil on the left, setting it up on the right.
-  const setup = [...(webReplayer ? [] : interfacesSection(can)), ...certificateSection()];
+  const setup = [...(replaying ? [] : interfacesSection(can)), ...certificateSection()];
   replace("this-virgil", el("div", { class: "this-columns" },
     el("div", { class: "this-column" }, parts), el("div", { class: "this-column" }, setup)));
 }
@@ -403,7 +409,7 @@ function renderConsoles() {
       : "No Dante devices heard yet."));
   } else {
     parts.push(devicesTable(entries, can));
-    for (const { d } of entries.filter((e) => !e.d.mac)) {
+    for (const { d } of entries.filter((e) => !e.d.mac && showControls)) {
       parts.push(el("p", { class: "hint" },
         `${d.name}'s settings can't be enforced until Virgil knows its MAC address.`));
     }
@@ -422,6 +428,7 @@ function devicesTable(entries, can) {
     const wanted = settings[d.mac] || {};
     const enforce = (setting, on) => {
       const { name, heading } = ENFORCE[setting];
+      if (!showControls) return el("td", { "data-label": heading }, onOff(!!on));
       const title = !box.reachable ? `${box.name} isn't being heard from. Its Dante devices can't be changed.`
         : enforceTip(name);
       return el("td", { "data-label": heading }, el("input", {
@@ -455,14 +462,18 @@ function ptpv1Section(can) {
   const serving = status.serving;
   if (!serving) return [];
   const parts = [el("h3", {}, "PTPv1")];
-  const select = el("select", { "aria-label": "Serve PTPv1", disabled: !can });
-  for (const [value, label] of [["fallback", "When no device bridges PTPv2 into PTPv1"], ["always", "Always"],
-    ["only", "Instead of PTPv2"], ["off", "Off"]]) {
-    select.append(el("option", { value }, label));
+  const modes = [["fallback", "When no device bridges PTPv2 into PTPv1"], ["always", "Always"],
+    ["only", "Instead of PTPv2"], ["off", "Off"]];
+  if (showControls) {
+    const select = el("select", { "aria-label": "Serve PTPv1", disabled: !can });
+    for (const [value, label] of modes) select.append(el("option", { value }, label));
+    select.value = serving.v1_mode;
+    select.addEventListener("change", () => act("/api/v1/ptpv1", { mode: select.value }, "PTPv1 setting saved"));
+    parts.push(el("div", { class: "row" }, el("label", { class: "field" }, "Serve PTPv1", select)));
+  } else {
+    const mode = modes.find(([value]) => value === serving.v1_mode);
+    parts.push(el("p", {}, `Serve PTPv1: ${mode ? mode[1] : serving.v1_mode}`));
   }
-  select.value = serving.v1_mode;
-  select.addEventListener("change", () => act("/api/v1/ptpv1", { mode: select.value }, "PTPv1 setting saved"));
-  parts.push(el("div", { class: "row" }, el("label", { class: "field" }, "Serve PTPv1", select)));
   const facts = [serving.switching ? "Switching over. The old protocol stops once the Dante devices have moved to the new one."
     : serving.v1 ? `Serving PTPv1: ${serving.v1_reason}` : `Standing by: ${serving.v1_reason}`];
   if (serving.v1_mode === "only" && !serving.switching) {
@@ -535,7 +546,7 @@ function featureText(state) {
 function softwareSection(can) {
   const found = status.updates || {};
   const parts = [el("h3", {}, "Software"), el("p", {}, `Virgil ${status.version}`)];
-  if (found.available && typeof found.url === "string" && found.url.startsWith(RELEASES)) {
+  if (showControls && found.available && typeof found.url === "string" && found.url.startsWith(RELEASES)) {
     parts.push(el("p", { class: "update" }, el("strong", {}, `Virgil ${found.latest} is available. `),
       el("a", { href: found.url, target: "_blank", rel: "noopener noreferrer" }, "Release notes")));
   }
@@ -549,6 +560,7 @@ function softwareSection(can) {
     const text = featureText(state);
     parts.push(el("p", { class: text.endsWith(": on") ? "hint" : "update" }, text));
   }
+  if (!showControls) return parts;  // checking for updates is about a Virgil now
   const checking = el("input", { type: "checkbox", checked: found.enabled !== false, disabled: !can,
     onchange: (event) => act("/api/v1/check-updates", { enabled: event.target.checked },
       event.target.checked ? "Checking for updates" : "Won't check for updates") });
@@ -610,6 +622,7 @@ function timeSection(can) {
 function certificateSection() {
   const cert = status.web_certificate;
   const parts = [el("h3", {}, "Web certificate")];
+  if (!cert && replaying) return [...parts, el("p", {}, "No certificate imported")];
   if (!cert) {
     parts.push(el("p", { class: "hint" }, "To use a custom certificate, run the following on this Virgil:"),
       el("p", { class: "command" }, el("code", {}, "sudo virgilctl tls import-web --cert fullchain.pem --key privkey.pem")));
@@ -809,7 +822,9 @@ function renderGroup() {
   const can = session.logged_in;
   const group = status.group;
   const parts = [];
-  if (!group) {
+  if (!group && !showControls) {
+    parts.push(el("p", {}, "This Virgil isn't in a group."));
+  } else if (!group) {
     parts.push(el("p", {}, "This Virgil isn't in a group."));
     parts.push(el("div", { class: "row" }, el("button", { disabled: !can,
       onclick: () => act("/api/v1/group/create", {}, "Group created") }, "Create a group")));
@@ -825,8 +840,8 @@ function renderGroup() {
       } }, "Join group")));
   } else {
     if (group.removed_notice) {
-      parts.push(el("div", { class: "warning fault", role: "alert" }, `${group.removed_notice}. `,
-        "Leave the group to carry on alone."));
+      parts.push(el("div", { class: "warning fault", role: "alert" }, `${group.removed_notice}.`,
+        showControls ? " Leave the group to carry on alone." : ""));
     }
     parts.push(el("ul", { class: "plain members" }, group.members.map((m) => el("li", {},
       el("strong", {}, m.name), " ",
@@ -834,14 +849,14 @@ function renderGroup() {
         describeState(m.state, m.leader === status.name ? "this Virgil" : m.leader) +
         (m.addresses && m.addresses.length ? `, at ${m.addresses.join(", ")}` : "")),
       silence(m.heard_ago), " ",
-      el("button", { class: "small", disabled: !can, onclick: async () => {
+      !showControls ? null : el("button", { class: "small", disabled: !can, onclick: async () => {
         if (!confirm(`Remove ${m.name} from the group? It can only rejoin with a new invite.`)) return;
         await act("/api/v1/group/remove", { id: m.id },
           `Removed ${m.name} from the group. It still holds the web password's hash: change the password with `
             + "sudo virgilctl password");
       } }, "Remove from group")))));
     if (group.members.length === 0) parts.push(el("p", { class: "hint" }, "No other members yet."));
-    parts.push(el("div", { class: "row" }, el("button", { disabled: !can, onclick: async () => {
+    if (showControls) parts.push(el("div", { class: "row" }, el("button", { disabled: !can, onclick: async () => {
       const data = await act("/api/v1/group/invite", { minutes: 60 }, "Invite made");
       if (data) { lastInvite = data; renderGroup(); }
     } }, "Make an invite"),
@@ -849,7 +864,7 @@ function renderGroup() {
       if (!confirm("Leave the group? This Virgil can only rejoin with a new invite.")) return;
       await act("/api/v1/group/leave", {}, "Left the group");
     } }, "Leave group")));
-    if (lastInvite) {
+    if (lastInvite && !replaying) {
       const field = el("textarea", { readonly: true, "aria-label": "Invite token" });
       field.value = lastInvite.token;
       const until = new Date(lastInvite.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -974,8 +989,9 @@ function download(url) {
 
 const megabytes = (bytes) => `${(bytes / 1048576).toFixed(bytes < 104857600 ? 1 : 0)} MB`;
 
+// How long since a time: until now, or until the moment a replay shows.
 function elapsed(since) {
-  const seconds = Math.max(0, Math.round(virgilNow() - since));
+  const seconds = Math.max(0, Math.round((replaying && replaying.shown ? replaying.shown : virgilNow()) - since));
   const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
   return h ? `${h} h ${m} min` : m ? `${m} min ${s} s` : `${s} s`;
 }
@@ -1004,20 +1020,24 @@ function renderRecording() {
   const rec = status.recording;
   if (!rec) return replace("recording", el("p", { class: "hint" }, "Logging isn't available."));
   const parts = [];
-  if (!rec.active) {
+  if (!rec.active && !showControls) {
+    parts.push(el("p", {}, "Not logging"));
+  } else if (!rec.active) {
     const group = el("input", { type: "checkbox", checked: true, disabled: !can });
     parts.push(el("div", { class: "row" },
       el("button", { class: "primary", disabled: !can, onclick: async () => {
         await act("/api/v1/recording/start", { group: group.checked }, "Logging");
       } }, "Start logging"),
       el("label", { class: "check" }, group, "Log the other Virgils in the group too")));
-    parts.push(el("p", { class: "hint" }, can
-      ? "Logs system performance data every 2 seconds. No audio."
-      : "Log in to start logging."));
+    if (!replaying) {
+      parts.push(el("p", { class: "hint" }, can
+        ? "Logs system performance data every 2 seconds. No audio."
+        : "Log in to start logging."));
+    }
   } else if (!rec.here) {
     parts.push(el("p", {}, el("strong", {}, `Logging since ${clockTime(rec.since)}`),
       " (", el("span", { class: "recording-elapsed" }, elapsed(rec.since)),
-      "), started from another Virgil's page. Stop it there to get the file."));
+      showControls ? "), started from another Virgil's page. Stop it there to get the file." : "), started from another Virgil"));
     parts.push(el("p", { class: "hint", id: "recording-sizes" }, recordingSizes(rec)));
   } else {
     const note = draft("note", "input", { type: "text", "aria-label": "Note", placeholder: "What just happened?",
@@ -1039,8 +1059,8 @@ function renderRecording() {
       " (", el("span", { class: "recording-elapsed" }, elapsed(rec.since)), ")",
       rec.notes ? `, ${rec.notes} ${rec.notes === 1 ? "note" : "notes"}` : ""));
     parts.push(el("p", { class: "hint", id: "recording-sizes" }, recordingSizes(rec)));
-    parts.push(el("div", { class: "row" }, note, el("button", { disabled: !can, onclick: addNote }, "Add note")));
-    parts.push(el("div", { class: "row" }, el("button", { class: "primary", disabled: !can, onclick: async () => {
+    if (showControls) parts.push(el("div", { class: "row" }, note, el("button", { disabled: !can, onclick: addNote }, "Add note")));
+    if (showControls) parts.push(el("div", { class: "row" }, el("button", { class: "primary", disabled: !can, onclick: async () => {
       notice("Stopping, and gathering the logs…");
       const data = await act("/api/v1/recording/stop", {}, "Logs saved");
       if (data && data.download) { download(data.download); await loadRecordings(); renderRecording(); }
@@ -1281,7 +1301,7 @@ function render() {
       ((group || {}).members || []).map((m) => m.version),
       Date.now() - syncCancelledAt < GOOD_CHOICE_FOR])) renderThisVirgil();
     // An invite this page is showing that's no longer outstanding has been used (or has expired): close it.
-    if (lastInvite && group && !(group.invites || []).some((i) => i.id === lastInvite.invite_id)) {
+    if (lastInvite && group && !replaying && !(group.invites || []).some((i) => i.id === lastInvite.invite_id)) {
       notice(virgilNow() >= lastInvite.expires ? "The invite expired" : "The invite was used");
       lastInvite = null;
     }
