@@ -33,6 +33,16 @@ def test_a_missed_export_is_caught(tmp_path):
     assert len(found) == 1 and "uv export" in found[0] and "('netaudio', '0.0.1')" in found[0]
 
 
+def test_virgil_itself_in_requirements_is_caught(tmp_path):
+    """uv export without --no-emit-project adds `-e .`, which pip refuses when checking hashes."""
+    root = copy(tmp_path)
+    text = (root / "requirements.txt").read_text()
+    first = text.index("\n", text.index("#    uv export")) + 1
+    (root / "requirements.txt").write_text(text[:first] + "-e .\n" + text[first:])
+    found = check.problems(root)
+    assert len(found) == 1 and "without hashes" in found[0] and "--no-emit-project" in found[0]
+
+
 def test_a_missed_lock_is_caught(tmp_path):
     root = copy(tmp_path)
     text = (root / "pyproject.toml").read_text()

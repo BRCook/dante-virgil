@@ -71,6 +71,10 @@ def problems(root: Path = ROOT) -> list[str]:
     missing, extra = sorted(needed - listed), sorted(listed - needed)
     if missing or extra:
         found.append(f"requirements.txt is missing {missing} and has {extra} that uv.lock doesn't: {EXPORT_FIX}")
+    if _unhashed(root / "requirements.txt"):
+        # Such as `-e .` (Virgil itself), which uv export adds without --no-emit-project. pip refuses it when
+        # checking hashes, and the release build stops.
+        found.append(f"requirements.txt has lines without hashes: {EXPORT_FIX}")
 
     # uv.lock against test-requirements.txt: what CI installs to run the tests (the dev group), likewise.
     tests = root / "test-requirements.txt"
@@ -80,9 +84,8 @@ def problems(root: Path = ROOT) -> list[str]:
         missing, extra = sorted(needed - listed), sorted(listed - needed)
         if missing or extra:
             found.append(f"test-requirements.txt is missing {missing} and has {extra} that uv.lock doesn't: {TEST_FIX}")
-        if any(line.strip() and not line.startswith(("#", " ")) and "--hash" not in line and not line.rstrip().endswith("\\")
-               for line in tests.read_text().splitlines()):
-            found.append(f"test-requirements.txt has packages without hashes: {TEST_FIX}")
+        if _unhashed(tests):
+            found.append(f"test-requirements.txt has lines without hashes: {TEST_FIX}")
     return found + build_problems(root, project)
 
 
@@ -97,6 +100,12 @@ def _closure(by_name: dict[str, list[dict]], queue: list[str]) -> set[tuple[str,
                 needed.add(entry)
                 queue += [normalise(d["name"]) for d in package.get("dependencies", [])]
     return needed
+
+
+def _unhashed(path: Path) -> bool:
+    """Whether a requirements file has a line that pip can't check against a hash."""
+    return any(line.strip() and not line.startswith(("#", " ")) and "--hash" not in line
+               and not line.rstrip().endswith("\\") for line in path.read_text().splitlines())
 
 
 def _listed(path: Path) -> set[tuple[str, str]]:
