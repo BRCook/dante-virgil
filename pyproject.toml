@@ -1,6 +1,6 @@
 [project]
 name = "dante-virgil"
-version = "2.1.1"
+version = "2.1.2"
 description = "Virgil: PTPv2 clocking for Dante over wireless links."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
