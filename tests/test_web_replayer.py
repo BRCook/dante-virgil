@@ -107,3 +107,13 @@ def test_a_file_that_isnt_a_log(tmp_path):
     for name, content in (("notes.txt", b"hello\n" * 200), ("empty.tar", b"\0" * 1024)):
         (tmp_path / name).write_bytes(content)
         assert offline(tmp_path, tmp_path / name, [])["error"].startswith("this isn't a log saved by Virgil")
+
+
+def test_the_credits_and_source_link_are_on_the_page():
+    """On every Virgil and in the web replayer: the AGPL asks a modified Virgil to offer its source to its users."""
+    html = (Path(__file__).resolve().parent.parent / "src" / "virgil" / "web" / "index.html").read_text()
+    footer = html[html.index('<footer class="credits">'):html.index("</footer>")]
+    for text in ("https://github.com/BRCook\"", "Benjamin R. Cook", "Claude", "Chris Ritsen", "please go and thank him",
+                 "https://github.com/chris-ritsen/network-audio-controller", "AGPL-3.0-or-later",
+                 "https://github.com/BRCook/dante-virgil"):
+        assert text in footer
