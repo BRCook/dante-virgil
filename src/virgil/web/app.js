@@ -174,7 +174,9 @@ function collectWarnings() {
   if (na && na.interface && ptp.interface && na.interface !== ptp.interface) {
     warnings.push({ text: `netaudio is running on ${na.interface} because ${ptp.interface} does not have an address. Until ${ptp.interface} has an address, netaudio cannot see Dante devices.` });
   }
-  if (status.netaudio && status.netaudio.running && status.netaudio.reachable === false) {
+  if (status.netaudio && status.netaudio.running && status.netaudio.api_refused) {
+    warnings.push({ text: "This netaudio doesn't offer the API Virgil uses (version 1). Dante devices are not being monitored." });
+  } else if (status.netaudio && status.netaudio.running && status.netaudio.reachable === false) {
     warnings.push({ text: "netaudio is unreachable. Dante devices are not being monitored." });
   }
   for (const m of (status.group || {}).members || []) {

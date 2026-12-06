@@ -30,6 +30,14 @@ from virgil.config import DeviceSettings
 log = logging.getLogger("virgild.consoles")
 
 NETAUDIO_URL = "http://127.0.0.1:4780"
+# The major version of netaudio's API that Virgil speaks, sent with every request. netaudio answers 406 to a
+# version it doesn't offer.
+API_VERSION = "1"
+API_VERSION_HEADER = "NetAudio-API-Version"
+
+
+class NetaudioAPIRefused(aiohttp.ClientError):
+    """netaudio doesn't offer the API version Virgil speaks."""
 POLL_INTERVAL = 5.0
 # Often enough for the latency graphs; the compact form keeps each reply small.
 DIAGNOSTICS_INTERVAL = 5.0
@@ -280,7 +288,10 @@ class NetaudioClient:
 
     async def _request(self, method: str, path: str, body: dict | None = None) -> Any:
         async with aiohttp.ClientSession(timeout=self._timeout) as session:
-            async with session.request(method, self.base_url + path, json=body) as reply:
+            headers = {API_VERSION_HEADER: API_VERSION}
+            async with session.request(method, self.base_url + path, json=body, headers=headers) as reply:
+                if reply.status == 406:
+                    raise NetaudioAPIRefused(f"netaudio doesn't offer API version {API_VERSION}")
                 data = await reply.json(content_type=None)
                 if reply.status != 200:
                     message = data.get("error") if isinstance(data, dict) else None
@@ -330,6 +341,7 @@ class Consoles:
     devices: dict[str, DanteDevice] = field(default_factory=dict)
     diagnostics: dict[str, Any] = field(default_factory=dict)
     reachable: bool | None = None
+    api_refused: bool = False  # netaudio answers, but not in the API version Virgil speaks
     _attempts: dict[tuple[str, str], float] = field(default_factory=dict)
     _ptpv2_since: dict[str, float] = field(default_factory=dict)
     _last_diagnostics: float = float("-inf")
@@ -338,9 +350,11 @@ class Consoles:
         try:
             data = await self.client.devices()
         except (aiohttp.ClientError, TimeoutError, OSError, ValueError) as error:
-            if self.reachable is not False:
+            refused = isinstance(error, NetaudioAPIRefused)
+            if self.reachable is not False or refused != self.api_refused:
                 log.warning("Can't reach netaudio: %s", error or type(error).__name__)
             self.reachable = False
+            self.api_refused = refused
             # Old readings would look like consoles that have stopped changing; drop them.
             self.devices = {}
             self.diagnostics = {}
@@ -348,6 +362,7 @@ class Consoles:
         if self.reachable is not True:
             log.info("Connected to netaudio")
         self.reachable = True
+        self.api_refused = False
         self.polls += 1
 
         now = self.clock()

@@ -2384,6 +2384,7 @@ class Daemon:
                 "netaudio": None if self.consoles is None else {
                     "running": self.netaudio_running,
                     "reachable": self.consoles.reachable,
+                    "api_refused": self.consoles.api_refused,
                     "ui_port": NETAUDIO_PROXY_PORT if self.systemd is not None else None,
                     "interface": self.netaudio_interface,
                 },

@@ -37,9 +37,19 @@ class FakeNetaudio:
     def __init__(self, devices):
         self.devices = devices
         self.changes = []
+        self.versions = []  # the NetAudio-API-Version header of each request
+        self.offers = "1"  # the API version this netaudio offers
 
     def app(self):
-        app = web.Application()
+        @web.middleware
+        async def api_version(request, handler):
+            asked = request.headers.get("NetAudio-API-Version")
+            self.versions.append(asked)
+            if asked is not None and asked != self.offers:
+                return web.json_response({"error": "unsupported API version"}, status=406)
+            return await handler(request)
+
+        app = web.Application(middlewares=[api_version])
         app.router.add_get("/devices", self.list_devices)
         app.router.add_get("/diagnostics/{device}", self.diagnostics)
         app.router.add_post("/set-clock-configuration", self.set_clock)
@@ -375,3 +385,34 @@ def test_warnings_in_ptpv1_only_mode():
     assert consoles._ptp_warnings(stagebox, 100.0) == []  # PTPv2 off is the point here
     stagebox.follows_this_virgil = False
     assert consoles._ptp_warnings(stagebox, 200.0) == ["StageBox isn't following this Virgil's PTPv1"]
+
+
+def test_every_request_asks_for_api_version_1():
+    fake = FakeNetaudio(_devices())
+
+    async def scenario(client):
+        consoles = Consoles(client, lambda: {}, lambda: {})
+        await consoles.poll()
+        await client.set_aes67("Wing-Compact", True)
+        return consoles
+
+    consoles = asyncio.run(_with_fake(fake, scenario))
+    assert consoles.reachable is True and consoles.api_refused is False
+    assert fake.versions and set(fake.versions) == {"1"}
+
+
+def test_a_netaudio_without_api_version_1():
+    """It answers 406: Virgil warns of that in particular, and recovers once netaudio is updated."""
+    fake = FakeNetaudio(_devices())
+    fake.offers = "2"
+
+    async def scenario(client):
+        consoles = Consoles(client, lambda: {}, lambda: {})
+        await consoles.poll()
+        refused = (consoles.reachable, consoles.api_refused, consoles.summaries())
+        fake.offers = "1"
+        await consoles.poll()
+        return refused, (consoles.reachable, consoles.api_refused)
+
+    refused, updated = asyncio.run(_with_fake(fake, scenario))
+    assert refused == (False, True, []) and updated == (True, False)
