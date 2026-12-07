@@ -646,6 +646,12 @@ Some NICs need different settings. When the chosen PTP interface's driver has a 
 | `igb` | Intel i210 | Expected to work | Untested. |
 | `r8169` | Realtek (in-kernel driver) | Tested | No PHC, so software timestamping only. |
 
+### VLANs
+
+The PTP and management interfaces can be VLANs on one NIC: for example, `enp1s0.20` for Dante and `enp1s0.30` for management, with the NIC on a trunk port. A VLAN counts as its NIC for everything about the hardware: the driver, the NIC's name and profile, timestamping and the PHC (the kernel passes timestamping requests on to the NIC). The web UI shows it as "enp1s0.20 (VLAN 20 on enp1s0, Intel I226-V, igc)". Virgil finds the NIC through the VLAN's `lower_<interface>` link in `/sys/class/net`, and the VLAN ID with `ip -d link`.
+
+On one NIC, ptp4l has the hardware timestamps, for the Dante VLAN. chrony uses software timestamps on the management VLAN \[see [Hardware Timestamps for NTP](#hardware-timestamps-for-ntp)\].
+
 Changing interfaces from the web UI restarts `virgild` by itself; if using `virgilctl config set`, you must restart it yourself. Changing the PTP interface also sets the timing services up from scratch, so Dante devices will need to re-lock.
 
 ### Addresses
@@ -657,7 +663,7 @@ On the management interface, a self-assigned address (in `169.254.0.0/16`) only 
 Virgil is designed for Debian's default network setup, ifupdown with dhcpcd. At startup, and whenever the chosen interfaces change, `virgil-root dhcpnames` does three things:
 
 - **It names each DHCP lease.** It adds `hostname <hostname>-ptp` (or `-mgmt`) to each chosen interface's stanza in `/etc/network/interfaces`, marked `# Set by Virgil`, which makes a router's list of leases show which address belongs to which interface. The new names take effect the next time each interface comes up.
-- **It adds missing stanzas, when asked.** The Debian installer only configures the interface it installed through, so a Clock Box's other interface may never come up at boot. The web UI flags such an interface as "Interface not set up in OS", and choosing it offers to add a standard DHCP stanza (marked `# Added by Virgil`) and bring the interface up.
+- **It adds missing stanzas, when asked.** The Debian installer only configures the interface it installed through, so a Clock Box's other interface may never come up at boot. The web UI flags such an interface as "Interface not set up in OS", and choosing it offers to add a standard DHCP stanza (marked `# Added by Virgil`) and bring the interface up. A VLAN's stanza uses `auto`, since no hotplug event comes for a VLAN. ifupdown makes a VLAN named `<NIC>.<VLAN ID>` by itself; a VLAN with any other name also gets `vlan-raw-device`, which needs Debian's `vlan` package.
 - **It keeps the PTP interface from becoming the default route.** It adds a marked block to `/etc/dhcpcd.conf` with `nogateway` for the PTP interface, and removes any existing default route through it straight away (as long as the management interface has a default route of its own, to prevent breaking single-interface deployments \[which are a bad idea but whatever\]).
 
 The uninstaller removes Virgil's `hostname` lines and its `dhcpcd.conf` block. It leaves any stanzas Virgil added, since removing them could make a Clock Box unreachable.

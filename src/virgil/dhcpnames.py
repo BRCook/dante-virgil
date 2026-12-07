@@ -80,13 +80,13 @@ def apply(text: str, names: dict[str, str]) -> tuple[str, list[str]]:
             elif any(option.strip().startswith("hostname ") for option in kept):
                 notes.append(f"{interface} already has a hostname. Leaving it unchanged.")
             else:
-                # Options go before any blank lines that end the stanza.
-                trailing = 0
-                while kept and not kept[-1].strip():
-                    kept.pop()
-                    trailing += 1
+                # Options go before the blank lines and unindented comments that end the stanza: those belong
+                # with the next one (such as the "# Added by Virgil" above a stanza Virgil added).
+                trailing: list[str] = []
+                while kept and (not kept[-1].strip() or kept[-1].startswith("#")):
+                    trailing.insert(0, kept.pop())
                 indent = next((o[: len(o) - len(o.lstrip())] for o in kept if o.strip()), "    ")
-                kept += [f"{indent}{MARKER}", f"{indent}hostname {name}"] + [""] * trailing
+                kept += [f"{indent}{MARKER}", f"{indent}hostname {name}"] + trailing
                 notes.append(f"{interface} will ask for the name {name}")
         out.extend(kept)
     for interface in names.keys() - done:
@@ -138,13 +138,28 @@ def configured_interfaces(texts: list[str]) -> set[str]:
     return names
 
 
-def add_stanza(text: str, interface: str) -> str:
-    """A plain DHCP stanza for an interface the file doesn't configure."""
+def add_stanza(text: str, interface: str, vlan_parent: str | None = None) -> str:
+    """A plain DHCP stanza for an interface the file doesn't configure.
+
+    A VLAN is brought up at boot with auto: no hotplug event comes for it. ifupdown makes a VLAN named
+    <parent>.<id> by itself. Any other name needs vlan-raw-device, which Debian's vlan package handles.
+    """
     lines = text.rstrip("\n").splitlines()
     if lines:
         lines.append("")
-    lines += [ADDED_MARKER, f"allow-hotplug {interface}", f"iface {interface} inet dhcp"]
+    if vlan_parent is None:
+        lines += [ADDED_MARKER, f"allow-hotplug {interface}", f"iface {interface} inet dhcp"]
+    else:
+        lines += [ADDED_MARKER, f"auto {interface}", f"iface {interface} inet dhcp"]
+        if not named_by_parent(interface, vlan_parent):
+            lines.append(f"    vlan-raw-device {vlan_parent}")
     return "\n".join(lines) + "\n"
+
+
+def named_by_parent(interface: str, parent: str) -> bool:
+    """Whether a VLAN is named <parent>.<id>, as ifupdown expects of the VLANs it makes by itself."""
+    vid = interface.removeprefix(f"{parent}.")
+    return vid != interface and vid.isdigit()
 
 
 def interfaces_texts(path) -> list[str] | None:

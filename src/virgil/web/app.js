@@ -742,9 +742,10 @@ async function loadInterfaces() {
 }
 
 function interfaceLabel(i) {
-  // The name, the NIC type where Virgil knows it, and the driver.
-  if (!i.physical) return `${i.name} (virtual)`;
-  const facts = [i.nic || (i.profile ? i.profile.description : null), i.driver].filter(Boolean);
+  // The name, the VLAN it is, the NIC type where Virgil knows it, and the driver.
+  const vlan = i.vlan ? (i.vlan.id ? `VLAN ${i.vlan.id} on ${i.vlan.parent}` : `VLAN on ${i.vlan.parent}`) : null;
+  if (!i.physical) return `${i.name} (${vlan || "virtual"})`;
+  const facts = [vlan, i.nic || (i.profile ? i.profile.description : null), i.driver].filter(Boolean);
   return facts.length ? `${i.name} (${facts.join(", ")})` : i.name;
 }
 

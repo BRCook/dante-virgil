@@ -308,6 +308,33 @@ def test_dhcpnames_with_the_switches_off_removes_virgils_lines(tmp_path):
     assert dhcpnames(request, tmp_path / "interfaces", "box", tmp_path / "dhcpcd.conf", run) == 1
 
 
+def test_dhcpnames_adds_a_vlans_stanza(tmp_path):
+    import subprocess as sp
+
+    from tests.test_dhcpnames import BOX
+    from virgil.interfaces import Interface
+    from virgil.rootctl import dhcpnames
+
+    (tmp_path / "interfaces").write_text(BOX)
+    request = tmp_path / "dhcp-names.json"
+    request.write_text(json.dumps({"ptp_interface": "enp1s0.20", "mgmt_interface": "enp1s0.30",
+                                   "add": ["enp1s0.20", "enp1s0.30"]}))
+    ran = []
+
+    def run(args, **kwargs):
+        ran.append([os.path.basename(args[0]), *args[1:]])
+        return sp.CompletedProcess(args, 0, "[]", "")
+
+    def lookup(name):
+        return Interface(name, None, "igc", True, True, None, vlan_parent="enp1s0", vlan_id=int(name.split(".")[1]))
+
+    assert dhcpnames(request, tmp_path / "interfaces", "box", tmp_path / "dhcpcd.conf", run, lookup) == 0
+    text = (tmp_path / "interfaces").read_text()
+    assert "auto enp1s0.20\niface enp1s0.20 inet dhcp\n    # Set by Virgil\n    hostname box-ptp" in text
+    assert "auto enp1s0.30\niface enp1s0.30 inet dhcp\n    # Set by Virgil\n    hostname box-mgmt" in text
+    assert ["ifup", "enp1s0.20"] in ran and ["ifup", "enp1s0.30"] in ran
+
+
 def test_the_only_default_route_is_left_alone(tmp_path):
     import subprocess as sp
 

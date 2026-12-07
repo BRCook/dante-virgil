@@ -103,3 +103,23 @@ def test_configured_interfaces_and_adding_a_stanza():
     added = add_stanza(box_b, "enp1s0")
     assert added.endswith(f"\n\n{ADDED_MARKER}\nallow-hotplug enp1s0\niface enp1s0 inet dhcp\n")
     assert configured_interfaces([added]) == {"lo", "enp5s0", "enp1s0"}
+
+
+def test_a_vlan_stanza_comes_up_at_boot():
+    from virgil.dhcpnames import add_stanza
+
+    text = add_stanza("auto lo\niface lo inet loopback\n", "enp1s0.20", "enp1s0")
+    assert text.endswith("# Added by Virgil\nauto enp1s0.20\niface enp1s0.20 inet dhcp\n")  # ifupdown makes it
+    assert "allow-hotplug enp1s0.20" not in text
+    other = add_stanza("", "dante", "enp1s0")
+    assert other == "# Added by Virgil\nauto dante\niface dante inet dhcp\n    vlan-raw-device enp1s0\n"
+
+
+def test_a_name_goes_inside_its_stanza_not_under_the_next_ones_comment():
+    from virgil.dhcpnames import add_stanza, apply
+
+    text = add_stanza(add_stanza(BOX, "enp1s0.20", "enp1s0"), "enp1s0.30", "enp1s0")
+    named, _ = apply(text, {"enp1s0.20": "box-ptp", "enp1s0.30": "box-mgmt"})
+    assert ("iface enp1s0.20 inet dhcp\n    # Set by Virgil\n    hostname box-ptp\n\n"
+            "# Added by Virgil\nauto enp1s0.30\n") in named
+    assert apply(named, {})[0] == text  # and removing the names gives back the file as it was

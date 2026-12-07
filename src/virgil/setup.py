@@ -103,6 +103,7 @@ def describe_interfaces(interfaces: list[Interface] | None = None,
             "driver": interface.driver,
             "link_up": interface.link_up,
             "physical": interface.physical,
+            "vlan": None if interface.vlan_parent is None else {"id": interface.vlan_id, "parent": interface.vlan_parent},
             "timestamping": interface.mode.value if interface.physical else "virtual",
             "ptp_capable": interface.ptp_capable,
             # False when ifupdown won't bring it up; None when ifupdown isn't in use.

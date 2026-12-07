@@ -129,6 +129,10 @@ class Interface:
     timestamping: TimestampingInfo | None
     # The NIC's real name, such as "Intel I226-V", from the PCI ID database.
     hardware_name: str | None = None
+    # For a VLAN: the interface it's on, and its VLAN ID (None if `ip` couldn't say). A VLAN on a NIC counts as
+    # physical, with the NIC's driver and name: its timestamping and PHC are the NIC's, passed through by the kernel.
+    vlan_parent: str | None = None
+    vlan_id: int | None = None
 
     @property
     def mode(self) -> Timestamping:
@@ -153,11 +157,40 @@ def _read(path: Path) -> str | None:
         return None
 
 
+def _vlan_parent(entry: Path) -> str | None:
+    """The interface a VLAN is on, from sysfs: a VLAN's uevent says DEVTYPE=vlan, and lower_<parent> links to it."""
+    uevent = _read(entry / "uevent") or ""
+    if "DEVTYPE=vlan" not in uevent.splitlines():
+        return None
+    lowers = [link.name.removeprefix("lower_") for link in entry.glob("lower_*")]
+    return lowers[0] if len(lowers) == 1 else None
+
+
+def read_vlan_id(name: str, run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> int | None:
+    """A VLAN's ID, from `ip -d -j link` (/proc/net/vlan is root's alone)."""
+    try:
+        result = run(["ip", "-d", "-j", "link", "show", "dev", name], capture_output=True, text=True, timeout=5)
+        entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
+        vid = entries[0]["linkinfo"]["info_data"]["id"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, LookupError, TypeError):
+        return None
+    return vid if isinstance(vid, int) and 1 <= vid <= 4094 else None
+
+
 def _interface(
     entry: Path,
     timestamping: Callable[[str], TimestampingInfo | None],
+    vlan_id: Callable[[str], int | None] | None = None,
 ) -> Interface:
-    device = entry / "device"
+    parent = _vlan_parent(entry)
+    # A VLAN's hardware is its parent's. A VLAN on a VLAN is followed down to the NIC.
+    hardware, seen = entry, {entry.name}
+    if parent is not None:
+        hardware = entry.parent / parent
+        while (deeper := _vlan_parent(hardware)) is not None and deeper not in seen:
+            seen.add(deeper)
+            hardware = entry.parent / deeper
+    device = hardware / "device"
     driver_link = device / "driver"
     driver = os.path.basename(os.readlink(driver_link)) if driver_link.is_symlink() else None
     return Interface(
@@ -167,22 +200,42 @@ def _interface(
         physical=device.exists(),
         link_up=_read(entry / "operstate") == "up",
         timestamping=timestamping(entry.name),
-        hardware_name=nic_name(entry.name, entry.parent) if device.exists() else None,
+        hardware_name=nic_name(hardware.name, entry.parent) if device.exists() else None,
+        vlan_parent=parent,
+        vlan_id=(vlan_id or _cached_vlan_id(entry))(entry.name) if parent is not None else None,
     )
+
+
+# VLAN IDs already read, by interface name and index: a VLAN's ID only changes by deleting it and making it again,
+# which gives it a new index. virgild looks up its interfaces every couple of seconds.
+_vlan_ids: dict[tuple[str, str | None], int | None] = {}
+
+
+def _cached_vlan_id(entry: Path) -> Callable[[str], int | None]:
+    def lookup(name: str) -> int | None:
+        key = (name, _read(entry / "ifindex"))
+        if key not in _vlan_ids:
+            if len(_vlan_ids) > 64:
+                _vlan_ids.clear()
+            _vlan_ids[key] = read_vlan_id(name)
+        return _vlan_ids[key]
+    return lookup
 
 
 def list_interfaces(
     sysfs: Path = SYSFS_NET,
     timestamping: Callable[[str], TimestampingInfo | None] = read_timestamping,
+    vlan_id: Callable[[str], int | None] | None = None,
 ) -> list[Interface]:
     """List every network interface except loopback, sorted by name."""
-    return [_interface(entry, timestamping) for entry in sorted(sysfs.iterdir()) if entry.name != "lo"]
+    return [_interface(entry, timestamping, vlan_id) for entry in sorted(sysfs.iterdir()) if entry.name != "lo"]
 
 
 def get_interface(
     name: str,
     sysfs: Path = SYSFS_NET,
     timestamping: Callable[[str], TimestampingInfo | None] = read_timestamping,
+    vlan_id: Callable[[str], int | None] | None = None,
 ) -> Interface | None:
     """Look up one interface by name, or None if it doesn't exist."""
     if "/" in name or name in ("", ".", ".."):
@@ -190,7 +243,7 @@ def get_interface(
     entry = sysfs / name
     if not entry.exists():
         return None
-    return _interface(entry, timestamping)
+    return _interface(entry, timestamping, vlan_id)
 
 
 # Every interface's IPv4 addresses, from one run of `ip`, and when it was read.

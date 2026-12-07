@@ -294,7 +294,8 @@ def drop_ptp_default_route(ptp: str, run=None) -> None:
 
 
 def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = None,
-              hostname: str | None = None, dhcpcd_conf: Path | None = None, run=None) -> int:
+              hostname: str | None = None, dhcpcd_conf: Path | None = None, run=None,
+              lookup: Callable[[str], Interface | None] | None = None) -> int:
     """Name each chosen interface's DHCP lease, and keep the PTP interface from becoming the default route.
 
     The request's lease_names and gateway (both true when left out) turn each off: Virgil's lines for it are then
@@ -353,8 +354,14 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
     configured = names_module.configured_interfaces(names_module.interfaces_texts(interfaces_file) or [old])
     added = [a for a in adding if a not in configured and a in (wanted["ptp_interface"], wanted["mgmt_interface"])]
     for interface in added:
-        new = names_module.add_stanza(new, interface)
-        print(f"Added a DHCP stanza for {interface}")
+        found = (lookup or get_interface)(interface)
+        parent = found.vlan_parent if found is not None else None
+        if parent is not None and not INTERFACE_NAME.fullmatch(parent):
+            parent = None
+        new = names_module.add_stanza(new, interface, parent)
+        print(f"Added a DHCP stanza for {interface}" + (f" (a VLAN on {parent})" if parent else ""))
+        if parent and not names_module.named_by_parent(interface, parent):
+            print(f"{interface} isn't named {parent}.<VLAN ID>: ifupdown needs Debian's vlan package to make it")
     new, notes = names_module.apply(new, names)
     for note in notes:
         print(note)

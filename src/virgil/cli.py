@@ -50,6 +50,16 @@ def confirm(question: str, default: bool, assume_yes: bool) -> bool:
 # interfaces
 
 
+def _vlan_json(interface: Interface) -> dict | None:
+    return None if interface.vlan_parent is None else {"id": interface.vlan_id, "parent": interface.vlan_parent}
+
+
+def _vlan_text(interface: Interface) -> str:
+    if interface.vlan_parent is None:
+        return "-"
+    return f"{interface.vlan_id} on {interface.vlan_parent}" if interface.vlan_id else f"on {interface.vlan_parent}"
+
+
 def _interface_json(interface: Interface) -> dict:
     ts = interface.timestamping
     profile = interface.profile
@@ -58,6 +68,7 @@ def _interface_json(interface: Interface) -> dict:
         "mac": interface.mac,
         "driver": interface.driver,
         "physical": interface.physical,
+        "vlan": _vlan_json(interface),
         "nic": interface.hardware_name or (profile.description if profile else None),
         "link_up": interface.link_up,
         "timestamping": interface.mode.value,
@@ -82,7 +93,7 @@ def cmd_interfaces(args: argparse.Namespace) -> int:
 
     from virgil import timestamping
 
-    rows = [("NAME", "NIC", "DRIVER", "LINK", "TIMESTAMPING", "PHC", "TX SLOTS", "PROFILE")]
+    rows = [("NAME", "VLAN", "NIC", "DRIVER", "LINK", "TIMESTAMPING", "PHC", "TX SLOTS", "PROFILE")]
     slots = {}
     for i in interfaces:
         ts = i.timestamping
@@ -93,6 +104,7 @@ def cmd_interfaces(args: argparse.Namespace) -> int:
         rows.append(
             (
                 i.name,
+                _vlan_text(i),
                 i.hardware_name or (profile.description if profile else "-"),
                 i.driver or "-",
                 "up" if i.link_up else "down",
