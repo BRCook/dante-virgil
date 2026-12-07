@@ -67,11 +67,24 @@ def test_phc2sys_takes_the_latest_report():
     assert parse_phc2sys(PHC2SYS) == {
         "phc_offset_ns": -2253,
         "phc_locked": True,
-        "phc_adjustment_ppm": -1.509,
+        "phc_adjustment_ppm": 1.509,
         "phc_read_delay_ns": 3055,
     }
     assert parse_phc2sys("/dev/ptp0 sys offset 4000 s0 freq +0 delay 3000")["phc_locked"] is False
     assert parse_phc2sys("nothing here") is None
+
+
+def test_the_phc_adjustment_is_what_phc2sys_applies():
+    """phc2sys prints its servo's output, and applies the negative of it to the PHC.
+
+    From a Clock Box whose PHC needs to run 3.2 ppm slow to follow the system clock: phc2sys prints +3193.
+    Taken as printed, a Virgil taking the lead would set its PHC 6.4 ppm away from the rate the Dante devices
+    were following.
+    """
+    line = "phc2sys[62371.320]: /dev/ptp0 sys offset     -1101 s2 freq   +3193 delay      0"
+    assert parse_phc2sys(line)["phc_adjustment_ppm"] == -3.193
+    assert parse_phc2sys(line.replace("+3193", "-10018"))["phc_adjustment_ppm"] == 10.018
+    assert parse_phc2sys(line.replace("+3193", "+0"))["phc_adjustment_ppm"] == 0
 
 
 def test_read_clock(monkeypatch):
@@ -120,7 +133,7 @@ def test_phc2sys_reports_are_followed_by_one_process():
         return first, second, same_process, leading, reports
 
     first, second, same_process, leading, reports = asyncio.run(scenario())
-    assert first["phc_offset_ns"] == 12 and second["phc_offset_ns"] == -7 and second["phc_adjustment_ppm"] == 0.25
+    assert first["phc_offset_ns"] == 12 and second["phc_offset_ns"] == -7 and second["phc_adjustment_ppm"] == -0.25
     assert same_process
     assert "phc_offset_ns" not in leading and leading["phc_trim_ppm"] == 0.5
     assert not reports.running and reports.latest is None

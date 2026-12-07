@@ -356,7 +356,7 @@ Every Virgil sends a heartbeat to the group once a second, through the group API
   - `system_offset_ns`, `last_offset_ns` and `rms_offset_ns`: the system clock's offset from that source, as chrony measures it;
   - `frequency_ppm` and `skew_ppm`: chrony's estimate of the system clock's frequency error, and how uncertain that estimate is;
   - `synchronised`: whether chrony considers itself synchronised;
-  - `phc_offset_ns`, `phc_adjustment_ppm`, `phc_locked` and `phc_read_delay_ns`: phc2sys's figures for the PHC, on a follower;
+  - `phc_offset_ns`, `phc_adjustment_ppm`, `phc_locked` and `phc_read_delay_ns`: phc2sys's figures for the PHC, on a follower (`phc_adjustment_ppm` is the frequency adjustment phc2sys applies, positive for faster);
   - `phc_trim_ppm`: the trim, on the leader.
 - `alerts`: its open alerts \[see [Alerts](#alerts)\], each with an `id`, `kind`, `severity`, `label`, `device`, `title`, `summary`, and the time it opened (`since`).
 - `recording`: whether it's logging (`active`), and how much it has written so far (`size`), or nothing if it isn't logging.
@@ -383,7 +383,7 @@ Virgil was built and tested with mixing consoles, but nothing in it is specific 
 
 ### netaudio
 
-Virgil talks to Dante devices through [netaudio](https://github.com/BRCook/netaudio), a Dante control tool by Christopher Ritsen. Virgil uses my fork of it, which adds PTPv2 control (among many other things). Virgil runs netaudio's daemon on the PTP interface, and reads its HTTP API, asking for version 1 of the API with every request (`NetAudio-API-Version: 1`). A netaudio that doesn't offer version 1 gets its own warning in the web UI. netaudio's daemon won't start without an IP address, so while the PTP interface has none, Virgil runs it on the management interface instead, and moves it back once the PTP interface has an address. netaudio is installed from prebuilt release files.
+Virgil talks to Dante devices through [netaudio](https://github.com/BRCook/netaudio), a Dante control tool by Christopher Ritsen. Virgil uses my fork of it, which adds PTPv2 control (among many other things). Virgil runs netaudio's daemon on the PTP interface, and reads its HTTP API. netaudio's daemon won't start without an IP address, so while the PTP interface has none, Virgil runs it on the management interface instead, and moves it back once the PTP interface has an address. netaudio is installed from prebuilt release files.
 
 netaudio sees every Dante device it can reach, which includes devices on the far side of the link. Every five seconds, Virgil reads netaudio's list of devices and keeps only the ones [Watching PTP](#watching-ptp) has heard on the PTP interface — this Virgil's local Dante devices. For each of those, it also reads netaudio's diagnostics: every receive flow's latency history, and its late-packet count.
 
@@ -558,7 +558,7 @@ Plain `http://` on port 80 redirects to HTTPS on port 443. netaudio's own web UI
 
 ### Web Certificate
 
-Browsers will complain about Virgil's self-signed identity certificate. To avoid that, `sudo virgilctl tls import-web --cert fullchain.pem --key privkey.pem` installs a certificate from your own CA (or a public one) for ports 443 and 8742. Before installing it, `virgilctl` checks that the key belongs to the certificate, that the certificate is valid now, and which of the Virgil's names and addresses it covers: its mDNS name (`virgil-<ID>.local`), its management lease name (`<hostname>-mgmt`, with or without your network's domain), its hostname, and its IP addresses. It warns if the certificate covers none of them, or expires within 30 days. It then installs the certificate with its key readable only by `virgild`, and restarts `virgild` to use it. The `--yes` option skips the questions, which suits automatic renewal (certbot's `--deploy-hook`, for example).
+Browsers will complain about Virgil's self-signed identity certificate. To avoid that, `sudo virgilctl tls import-web --cert fullchain.pem --key privkey.pem` installs a certificate from your own CA (or a public one) for ports 443 and 8742. Before installing it, `virgilctl` checks that the key belongs to the certificate, that the certificate is valid now, and which of the Virgil's names and addresses it covers: its mDNS name (`virgil-<first 12 characters of ID>.local`), its management lease name (`<hostname>-mgmt`, with or without your network's domain), its hostname, and its IP addresses. It warns if the certificate covers none of them, or expires within 30 days. It then installs the certificate with its key readable only by `virgild`, and restarts `virgild` to use it. The `--yes` option skips the questions, which suits automatic renewal (certbot's `--deploy-hook`, for example).
 
 A browser only accepts a certificate for the name or address it was used to reach. To browse to a Virgil by IP address or a local name, that address or name has to be in the certificate's subject alternative names. A private CA can issue such certificates, but public CAs won't.
 

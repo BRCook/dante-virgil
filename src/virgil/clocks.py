@@ -10,7 +10,7 @@ Offsets are in nanoseconds, and frequencies in parts per million:
 - frequency_ppm: how fast (positive) or slow the system clock runs uncorrected,
   as chrony has measured it. chrony corrects for it.
 - phc_offset_ns: phc2sys's latest offset between the PHC and the system clock.
-- phc_adjustment_ppm: the frequency adjustment phc2sys is applying to the PHC.
+- phc_adjustment_ppm: the frequency adjustment phc2sys is applying to the PHC (positive: faster).
 - phc_trim_ppm: on a leader, the rate the free-running PHC was set to.
 """
 
@@ -71,7 +71,9 @@ def parse_phc2sys(text: str) -> dict[str, Any] | None:
         "phc_offset_ns": int(offset),
         # s2 means locked; s0 and s1 are still settling.
         "phc_locked": state == "2",
-        "phc_adjustment_ppm": round(int(frequency) / 1000, 3),
+        # phc2sys prints its servo's output and applies the negative of it to the PHC (clockadj_set_freq(clock,
+        # -ppb) in linuxptp's phc2sys.c): the adjustment is the printed figure with its sign turned over.
+        "phc_adjustment_ppm": round(-int(frequency) / 1000, 3) + 0.0,
         "phc_read_delay_ns": int(delay),
     }
 
