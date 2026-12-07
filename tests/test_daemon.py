@@ -1999,3 +1999,38 @@ def test_only_so_many_adverts_are_remembered_and_never_at_a_members_expense(tmp_
     assert len(a.adverts) == daemon_module.MAX_ADVERTS
     assert configs["B"].id in a.adverts  # never dropped to make room
     assert f"{daemon_module.MAX_ADVERTS * 3 - 1:032x}" in a.adverts and f"{0:032x}" not in a.adverts
+
+
+def test_the_processors_are_kept_awake_while_the_setting_is_on(tmp_path):
+    from virgil.daemon import AWAKE_UNIT
+
+    paths, identities, configs = make_pair(tmp_path)
+    a = Daemon(paths["A"], identities["A"])
+    calls = []
+
+    class Systemd:
+        def start(self, unit, block=True):
+            calls.append(("start", unit))
+
+        def stop(self, unit):
+            calls.append(("stop", unit))
+
+    a.awake_systemd = Systemd()
+    asyncio.run(a.check_awake())
+    asyncio.run(a.check_awake())  # unchanged: systemctl isn't asked again
+    assert calls == [("start", AWAKE_UNIT)] and a.status_data()["processor_awake"] == {"enabled": True, "held": True}
+    a.config.keep_processor_awake = False
+    asyncio.run(a.check_awake())
+    assert calls[-1] == ("stop", AWAKE_UNIT) and a.status_data()["processor_awake"]["held"] is False
+    a.manage_timing = False
+    a.config.keep_processor_awake = True
+    asyncio.run(a.check_awake())
+    assert len(calls) == 2  # without timing to manage, nothing to keep awake for
+
+
+def test_the_awake_unit_holds_cpu_dma_latency_at_zero():
+    from pathlib import Path
+
+    unit = (Path(__file__).parent.parent / "system/systemd/dante-virgil-awake.service").read_text()
+    assert "exec 3>/dev/cpu_dma_latency && printf 0 >&3 && exec sleep infinity" in unit
+    assert "PartOf=dante-virgil.service" in unit

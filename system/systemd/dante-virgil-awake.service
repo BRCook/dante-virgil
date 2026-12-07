@@ -1,0 +1,14 @@
+[Unit]
+Description=Virgil: keep the processors out of deep sleep, for steady timestamps
+Documentation=https://github.com/BRCook/dante-virgil
+# Stops with virgild, which starts it when keep_processor_awake is on.
+PartOf=dante-virgil.service
+
+[Service]
+# A latency limit of 0 in /dev/cpu_dma_latency keeps every processor out of its sleep states, for as long as the
+# file stays open: sleep inherits it.
+ExecStart=/bin/sh -c 'exec 3>/dev/cpu_dma_latency && printf 0 >&3 && exec sleep infinity'
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateNetwork=yes

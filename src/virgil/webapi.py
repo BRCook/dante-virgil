@@ -381,6 +381,15 @@ class WebApi:
             self.daemon.timing.poke()
         return web.json_response(self.daemon.ntp_status())
 
+    async def set_processor_awake(self, request: web.Request, body: dict) -> web.Response:
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            return _error("needs enabled, true or false", 400)
+        self.daemon.config.keep_processor_awake = enabled
+        self.daemon.save()
+        await self.daemon.check_awake()
+        return web.json_response({"enabled": enabled, "held": self.daemon.awake_for is True})
+
     # Removing a member, and leaving
 
     async def remove_member(self, request: web.Request, body: dict) -> web.Response:
@@ -544,6 +553,7 @@ class WebApi:
             ("/api/v1/web-interfaces", self.set_web_interfaces),
             ("/api/v1/network", self.set_network),
             ("/api/v1/ntp", self.set_ntp),
+            ("/api/v1/processor-awake", self.set_processor_awake),
             ("/api/v1/recording/start", self.start_recording),
             ("/api/v1/recording/stop", self.stop_recording),
             ("/api/v1/recording/note", self.recording_note),

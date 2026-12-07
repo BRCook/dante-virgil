@@ -465,7 +465,14 @@ function ntpSection(can) {
       event.target.checked ? "chrony may share the PTP interface's NIC" : "chrony won't share the PTP interface's NIC") });
   const now = ntp.interface ? `chrony uses hardware timestamps on ${ntp.interface}${ntp.shared ? ", shared with ptp4l" : ""}.`
     : `chrony uses software timestamps: ${ntp.reason || "unknown"}.`;
+  const awake = status.processor_awake || {};
+  const keepAwake = el("input", { type: "checkbox", checked: awake.enabled !== false, disabled: !can,
+    onchange: (event) => act("/api/v1/processor-awake", { enabled: event.target.checked },
+      event.target.checked ? "Keeping the processors awake" : "Letting the processors sleep") });
   return [
+    el("h3", {}, "Processor"),
+    el("div", {}, el("label", { class: "check", title: "Waking from a sleep state delays software timestamps by up to hundreds of microseconds. Costs a few watts." },
+      keepAwake, "Keep the processors out of deep sleep")),
     el("h3", {}, "NTP"),
     el("div", {}, el("label", { class: "check", title: "chrony timestamps NTP in hardware on the management interface, where it can." },
       enabled, "Hardware timestamps for NTP")),

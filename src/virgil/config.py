@@ -123,6 +123,9 @@ class Config:
     # Let chrony share the PTP interface's NIC for those hardware timestamps, when the NIC has transmit timestamp
     # slots enough for ptp4l, PTPv1 and chrony at once (see timestamping.can_share_with_ntp).
     ntp_hwtimestamp_share: bool = False
+    # Keep the processors out of their sleep states while Virgil runs (dante-virgil-awake.service): waking from one
+    # delays software timestamps by up to hundreds of microseconds.
+    keep_processor_awake: bool = True
     # Serving PTPv1 to Dante devices: "fallback" (only when no local device bridges this Virgil's
     # PTPv2 into PTPv1), "always", "off", or "only" (instead of PTPv2: ptp4l doesn't run).
     ptpv1: str = "fallback"
@@ -234,6 +237,7 @@ def from_dict(data: dict[str, Any]) -> Config:
         auto_trim=_expect(data, "auto_trim", bool, optional=True) is not False,
         ntp_hwtimestamp=_expect(data, "ntp_hwtimestamp", bool, optional=True) is not False,
         ntp_hwtimestamp_share=_expect(data, "ntp_hwtimestamp_share", bool, optional=True) or False,
+        keep_processor_awake=_expect(data, "keep_processor_awake", bool, optional=True) is not False,
         ptpv1=_ptpv1_mode(data.get("ptpv1", "fallback")),
         probe_timestamps=_expect(data, "probe_timestamps", bool, optional=True) is not False,
         check_updates=_expect(data, "check_updates", bool, optional=True) is not False,
@@ -270,6 +274,7 @@ def to_dict(config: Config) -> dict[str, Any]:
     data["web_password_changed"] = config.web_password_changed
     data["ntp_hwtimestamp"] = config.ntp_hwtimestamp
     data["ntp_hwtimestamp_share"] = config.ntp_hwtimestamp_share
+    data["keep_processor_awake"] = config.keep_processor_awake
     data["ptpv1"] = config.ptpv1
     data["probe_timestamps"] = config.probe_timestamps
     data["check_updates"] = config.check_updates

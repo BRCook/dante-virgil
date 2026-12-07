@@ -74,6 +74,7 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | `dante-virgil-settime` | `virgil-root settime`, which steps a leader's system clock and PHC together \[see [Setting the Time](#setting-the-time)\]. |
 | `dante-virgil-dhcpnames` | `virgil-root dhcpnames`, which tidies the network configuration \[see [Networking](#networking)\]. |
 | `dante-virgil-hwstamp` | `virgil-root hwstamp`, which turns hardware timestamping on when ptp4l won't be running to do it \[see [Serving PTPv1 Instead of PTPv2](#serving-ptpv1-instead-of-ptpv2)\]. |
+| `dante-virgil-awake` | Holds `/dev/cpu_dma_latency` at 0, keeping the processors out of their sleep states while Virgil runs \[see [Processor Sleep States](#processor-sleep-states)\]. Stops with `virgild`. |
 | `dante-virgil-netaudio` | netaudio's daemon, which Virgil uses to talk to the Dante devices \[see [Dante Devices](#dante-devices)\], as the `dante-virgil-netaudio` user. |
 
 ### Files
@@ -172,6 +173,10 @@ A setup from scratch stops everything, then (on a follower) steps the system clo
 ### Software Timestamping
 
 A Virgil can use a PTP interface without hardware timestamping, but it's not a good idea. Such an interface has no PHC, so ptp4l serves the system clock directly (`-S`), and phc2sys doesn't run. This is only meant for testing. Software timestamps are taken whenever the kernel gets around to handling a packet, so they wobble by far more than a Dante device's clock can tolerate in live use. Will it work? Probably. However, any sort of load on the system that affects when the processor has time to stamp packets will cause significant jitter, which will not be pretty. For as long as a Virgil's PTP interface only has software timestamping, a warning will be displayed and distributed via heartbeat.
+
+### Processor Sleep States
+
+A processor waking from a deep sleep state takes up to hundreds of microseconds, and software timestamps taken meanwhile are late by that much: chrony's on a management interface without hardware timestamps, phc2sys's readings, and the ping round trips across the link. With `keep_processor_awake` on (the default), `virgild` starts `dante-virgil-awake`, which writes a latency limit of 0 to `/dev/cpu_dma_latency` and holds the file open. The kernel then keeps every processor out of its sleep states until the file closes: when the setting is turned off, or `virgild` stops. It costs a few watts. The setting is on the Settings page.
 
 ### chrony Additions
 
@@ -741,6 +746,7 @@ Each Virgil has one configuration file, `/etc/dante-virgil/virgil.toml`. The web
 | `trim_ppb` | 0 | The PHC's rate while this Virgil leads, in parts per billion.|
 | `auto_trim` | true | Whether to steer the trim towards the Dante devices' preferred rate while leading \[see [Automatic Trim](#automatic-trim)\]. Shared by the group. |
 | `ntp_hwtimestamp` | true | Whether chrony may use hardware timestamps on the management interface, where it's safe \[see [Hardware Timestamps for NTP](#hardware-timestamps-for-ntp)\]. |
+| `keep_processor_awake` | true | Keep the processors out of their sleep states while Virgil runs \[see [Processor Sleep States](#processor-sleep-states)\]. |
 | `ntp_hwtimestamp_share` | false | Whether chrony may share the PTP interface's NIC for those timestamps, given three measured slots \[see [Hardware Timestamps for NTP](#hardware-timestamps-for-ntp)\]. |
 | `ptpv1` | `fallback` | When to serve PTPv1: `fallback`, `always`, `off`, or `only` (instead of PTPv2) \[see [When It Serves](#when-it-serves)\]. |
 | `probe_timestamps` | true | Whether to probe the PTP interface's transmit timestamp slots during a setup from scratch \[see [Transmit Timestamp Slots](#transmit-timestamp-slots)\]. |
@@ -770,6 +776,7 @@ The web UI's API is on ports 443 and 8740. Reading is open to anyone who can rea
 | `GET /api/v1/session`, `POST /api/v1/login`, `POST /api/v1/logout` | Logging in and out. |
 | `POST /api/v1/lead`, `/stop`, `/start` | Becoming leader, and stopping and starting the timing services. |
 | `POST /api/v1/trim`, `/auto-trim`, `/ptpv1`, `/probe-timestamps`, `/check-updates`, `/web-interfaces` | Settings. |
+| `POST /api/v1/processor-awake` | `keep_processor_awake`, applied at once. |
 | `POST /api/v1/ntp` | chrony's hardware timestamps: `enabled` and `share`. chrony restarts to apply them. |
 | `POST /api/v1/network` | The network switches. Turning one off needs `"accept": true`; without it, the reply is a 409 saying what turning it off means. |
 | `POST /api/v1/device` | A Dante device's enforce settings. With `virgil` set to another member's ID, the change is passed to that member. |

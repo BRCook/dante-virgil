@@ -163,6 +163,7 @@ DHCP_NAMES_REQUEST = Path("/run/dante-virgil/dhcp-names.json")
 # Virgil's network choices, readable by every program on the box (see Daemon.publish_network).
 NETWORK_FILE = Path("/run/dante-virgil-public/network.json")
 NETWORK_FILE_VERSION = 1
+AWAKE_UNIT = "dante-virgil-awake.service"
 NETAUDIO_ENV = Path("/run/dante-virgil/netaudio.env")
 
 
@@ -283,6 +284,9 @@ class Daemon:
     dhcp_names_for: tuple | None = field(default=None, init=False)
     network_path: Path = field(default=NETWORK_FILE, init=False)
     network_published: dict | None = field(default=None, init=False)
+    # Whether dante-virgil-awake.service was last started (True) or stopped (False); None before the first check.
+    awake_for: bool | None = field(default=None, init=False)
+    awake_systemd: roles.Systemd | None = field(default=None, init=False)
     # What auto-trim last did, for status.
     last_trim: dict | None = field(default=None, init=False)
     # (trim applied, consoles' average) for recent steps, and why auto-trim paused, if it has.
@@ -2289,6 +2293,7 @@ class Daemon:
                 await asyncio.to_thread(refresh_addresses)
                 await self.check_network()
                 await self.check_ptp_interface()
+                await self.check_awake()
             except Exception:
                 log.exception("Couldn't check the network interfaces")
             await asyncio.sleep(NETWORK_CHECK_INTERVAL)
@@ -2372,6 +2377,7 @@ class Daemon:
                 "ntp_hwtimestamp": (self.timing.request.ntp_hwtimestamp
                                     if self.timing is not None and self.timing.request is not None else None),
                 "ntp": self.ntp_status(),
+                "processor_awake": {"enabled": self.config.keep_processor_awake, "held": self.awake_for is True},
                 "auto_trim": {"enabled": self.config.auto_trim, "last": self.last_trim, "paused": self.trim_paused,
                               "paused_at": self.trim_paused_wall},
                 "serving": {
@@ -2545,6 +2551,22 @@ class Daemon:
             return {"enabled": self.config.ntp_hwtimestamp, "share": self.config.ntp_hwtimestamp_share,
                     "interface": interface, "shared": shared, "reason": reason}
         return self._briefly(("ntp", self.config.ntp_hwtimestamp, self.config.ntp_hwtimestamp_share), read)
+
+    async def check_awake(self) -> None:
+        """Start or stop dante-virgil-awake.service to match keep_processor_awake, when it changes."""
+        if not self.manage_timing:
+            return
+        wanted = self.config.keep_processor_awake
+        if wanted == self.awake_for:
+            return
+        systemd = self.awake_systemd = self.awake_systemd or roles.Systemd()
+        try:
+            await asyncio.to_thread(systemd.start if wanted else systemd.stop, AWAKE_UNIT)
+        except roles.ServiceError as error:
+            log.warning("Couldn't %s %s: %s", "start" if wanted else "stop", AWAKE_UNIT, error)
+            return
+        self.awake_for = wanted
+        log.info("Keeping the processors out of deep sleep" if wanted else "Letting the processors sleep")
 
     def network_status(self) -> dict:
         """The network switches, for the web UI and virgilctl, and whether the PTP interface has a default route."""
