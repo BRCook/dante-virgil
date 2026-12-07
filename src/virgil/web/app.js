@@ -283,11 +283,34 @@ function virgils() {
 }
 
 // A Virgil's management address above its PTP address, small, in its card's top right corner.
+// The management address opens that Virgil's web UI. The PTP address, where the web UI doesn't answer, is copied.
 function addressBadge(v) {
-  const found = [["M", (v.addresses || [])[0]], ["P", v.ptp_address]].filter(([, address]) => address);
-  if (!found.length) return null;
-  return el("span", { class: "address-badge", title: "Management and PTP addresses" },
-    ...found.map(([label, address]) => el("span", {}, `${label}: ${address}`)));
+  const mgmt = (v.addresses || [])[0];
+  const ptp = v.ptp_address;
+  if (!mgmt && !ptp) return null;
+  if (replaying || !showControls) {  // a replay shows the addresses as they were, not live ones to open
+    return el("span", { class: "address-badge", title: "Management and PTP addresses" },
+      ...[["M", mgmt], ["P", ptp]].filter(([, a]) => a).map(([label, a]) => el("span", {}, `${label}: ${a}`)));
+  }
+  const parts = [];
+  if (mgmt) {
+    parts.push(el("a", { href: `https://${mgmt}/`, target: "_blank", rel: "noopener noreferrer",
+      title: `Open ${v.name}'s web UI` }, `M: ${mgmt}`));
+  }
+  if (ptp) {
+    parts.push(el("button", { type: "button", class: "copy", title: `Copy ${v.name}'s PTP address`,
+      onclick: () => copyText(ptp) }, `P: ${ptp}`));
+  }
+  return el("span", { class: "address-badge" }, ...parts);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    notice(`Copied ${text}`);
+  } catch {
+    notice(`Couldn't copy ${text}`, true);
+  }
 }
 
 function renderChain() {
