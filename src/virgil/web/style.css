@@ -69,12 +69,21 @@ h1 { margin: 0; font-size: 1.9rem; line-height: 1.15; font-weight: 700; letter-s
   border-radius: 999px; align-self: center;
 }
 .note-field { flex: 1 1 20rem; border: 1px solid var(--line); background: var(--bg); border-radius: var(--radius-control); padding: 0.35rem 0.55rem; }
-/* Saved recordings line up in columns: name, size and date, then the buttons. */
-.recordings { display: grid; grid-template-columns: auto auto auto auto; justify-content: start; gap: 0.4rem 0.9rem; align-items: center; }
+/* Saved recordings line up in columns, one row each: name, size and date, then the four buttons. */
+.recordings {
+  display: grid; grid-template-columns: repeat(6, auto); justify-content: start; justify-items: start;
+  gap: 0.4rem 0.9rem; align-items: center;
+}
 .recordings li { display: contents; }
-@media (max-width: 640px) {
-  .recordings { grid-template-columns: 1fr auto auto; }
-  .recordings li > span:first-child { grid-column: 1 / -1; margin-top: 0.4rem; }
+/* Narrower: the name and the size and date each take a line, with the buttons in a row beneath. */
+@media (max-width: 1300px) {
+  .recordings { grid-template-columns: repeat(4, auto); }
+  .recordings li > span { grid-column: 1 / -1; }
+  .recordings li > span:first-child { margin-top: 0.4rem; }
+  .recordings li > span.hint { margin-top: -0.3rem; }
+}
+@media (max-width: 520px) {
+  .recordings { grid-template-columns: repeat(2, auto); }
 }
 .account { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .controls { display: flex; gap: 0.75rem 1.25rem; align-items: center; flex-wrap: wrap; }
