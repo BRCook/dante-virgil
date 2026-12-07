@@ -650,3 +650,18 @@ def test_turning_a_network_switch_off_asks_first(virgil):
         return asked, unchanged, off, on, daemon.config.manage_gateway, bad, empty
 
     assert run(virgil, scenario) == ((409, "accept"), True, (200, False), 200, True, 400, 400)
+
+
+def test_ntp_hardware_timestamp_settings(virgil):
+    async def scenario(daemon, session, base):
+        await _login(session, base)
+        url = f"{base}/api/v1/ntp"
+        async with session.post(url, json={"share": True}, headers=HEADERS) as reply:
+            shared = reply.status, (await reply.json())["share"]
+        async with session.post(url, json={"enabled": False}, headers=HEADERS) as reply:
+            off = (await reply.json())
+        async with session.post(url, json={"share": "yes"}, headers=HEADERS) as reply:
+            bad = reply.status
+        return shared, off["enabled"], off["reason"], daemon.config.ntp_hwtimestamp_share, bad
+
+    assert run(virgil, scenario) == ((200, True), False, "turned off", True, 400)

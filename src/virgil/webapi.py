@@ -366,6 +366,21 @@ class WebApi:
         self.daemon.save()
         return web.json_response({"probe_timestamps": enabled})
 
+    async def set_ntp(self, request: web.Request, body: dict) -> web.Response:
+        """chrony's hardware timestamps: enabled, and share (the PTP interface's NIC). chrony restarts to apply."""
+        changes = {key: body[key] for key in ("enabled", "share") if key in body}
+        if not changes or not all(isinstance(value, bool) for value in changes.values()):
+            return _error("needs enabled or share, each true or false", 400)
+        config = self.daemon.config
+        if "enabled" in changes:
+            config.ntp_hwtimestamp = changes["enabled"]
+        if "share" in changes:
+            config.ntp_hwtimestamp_share = changes["share"]
+        self.daemon.save()
+        if self.daemon.timing is not None:
+            self.daemon.timing.poke()
+        return web.json_response(self.daemon.ntp_status())
+
     # Removing a member, and leaving
 
     async def remove_member(self, request: web.Request, body: dict) -> web.Response:
@@ -528,6 +543,7 @@ class WebApi:
             ("/api/v1/check-updates", self.set_check_updates),
             ("/api/v1/web-interfaces", self.set_web_interfaces),
             ("/api/v1/network", self.set_network),
+            ("/api/v1/ntp", self.set_ntp),
             ("/api/v1/recording/start", self.start_recording),
             ("/api/v1/recording/stop", self.stop_recording),
             ("/api/v1/recording/note", self.recording_note),

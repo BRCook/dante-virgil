@@ -174,9 +174,9 @@ A Virgil can use a PTP interface without hardware timestamping, but it's not a g
 
 ### Hardware Timestamps for NTP
 
-chrony's NTP measurements across the link would be more precise if the management interface timestamped them in hardware (`hwtimestamp <interface> rxfilter all`). Virgil turns this on only when three things are true: the `ntp_hwtimestamp` setting is on (as it is by default), the management interface can timestamp in hardware, and the management interface is on a different NIC from the PTP interface. Different ports aren't enough, since two ports of one NIC can share one hardware clock, and with it the NIC's transmit timestamp slots \[see [Transmit Timestamp Slots](#transmit-timestamp-slots)\].
+chrony's NTP measurements across the link would be more precise if the management interface timestamped them in hardware (`hwtimestamp <interface> rxfilter all`). Virgil turns this on when the `ntp_hwtimestamp` setting is on (as it is by default), the management interface can timestamp in hardware, and the management interface is on a different NIC from the PTP interface. Different ports aren't enough, since two ports of one NIC can share one hardware clock, and with it the NIC's transmit timestamp slots \[see [Transmit Timestamp Slots](#transmit-timestamp-slots)\]. Neither is a different VLAN on the same NIC.
 
-Sharing is possible in principle: a NIC with enough slots can timestamp for two programs at once, which is how Virgil's PTPv1 grandmaster shares the PTP interface with ptp4l. But on a NIC with one slot, two programs would fight over it, causing some timestamps to be lost. For PTPv1, the risk is worth taking where Virgil determines there are probably enough timestamp slots, since it's the only way to serve devices that need PTPv1. For NTP, it isn't worth it at all. chrony thus never timestamps on the PTP interface's NIC, regardless of the number of detected timestamp slots. `virgil-root` checks this rule again before writing it into chrony's configuration.
+On a NIC with one slot, two programs would fight over it, and some timestamps would be lost. A NIC with enough slots can timestamp for several programs at once, which is how Virgil's PTPv1 grandmaster shares the PTP interface with ptp4l. With `ntp_hwtimestamp_share` on (off by default), chrony shares the PTP interface's NIC too, when the probe has measured at least three slots: one each for ptp4l, PTPv1 and chrony. A NIC caught losing timestamps never qualifies. `virgil-root` checks this rule again before writing it into chrony's configuration. Both settings are on the Settings page, which says what chrony uses now, and why.
 
 Ultimately, software timestamping for chrony is *good enough*, since the averaging we apply takes care of any jitter from the processor.
 
@@ -650,7 +650,19 @@ Some NICs need different settings. When the chosen PTP interface's driver has a 
 
 The PTP and management interfaces can be VLANs on one NIC: for example, `enp1s0.20` for Dante and `enp1s0.30` for management, with the NIC on a trunk port. A VLAN counts as its NIC for everything about the hardware: the driver, the NIC's name and profile, timestamping and the PHC (the kernel passes timestamping requests on to the NIC). The web UI shows it as "enp1s0.20 (VLAN 20 on enp1s0, Intel I226-V, igc)". Virgil finds the NIC through the VLAN's `lower_<interface>` link in `/sys/class/net`, and the VLAN ID with `ip -d link`.
 
-On one NIC, ptp4l has the hardware timestamps, for the Dante VLAN. chrony uses software timestamps on the management VLAN \[see [Hardware Timestamps for NTP](#hardware-timestamps-for-ntp)\].
+On one NIC, ptp4l has the hardware timestamps, for the Dante VLAN. chrony uses software timestamps on the management VLAN, unless it's allowed to share the NIC \[see [Hardware Timestamps for NTP](#hardware-timestamps-for-ntp)\].
+
+Management can also stay untagged. On a hybrid switch port, with management as the port's PVID and VLAN 20 tagged, management goes on `enp1s0` and Dante on `enp1s0.20`:
+
+```
+allow-hotplug enp1s0
+iface enp1s0 inet dhcp
+
+auto enp1s0.20
+iface enp1s0.20 inet dhcp
+```
+
+The Dante devices sit on untagged access ports in VLAN 20. Tagged PTP is no problem for the i226, which timestamps every packet it receives. A NIC that only timestamps the packets its PTP filter recognises may not look past a VLAN tag.
 
 Changing interfaces from the web UI restarts `virgild` by itself; if using `virgilctl config set`, you must restart it yourself. Changing the PTP interface also sets the timing services up from scratch, so Dante devices will need to re-lock.
 
@@ -717,6 +729,7 @@ Each Virgil has one configuration file, `/etc/dante-virgil/virgil.toml`. The web
 | `trim_ppb` | 0 | The PHC's rate while this Virgil leads, in parts per billion.|
 | `auto_trim` | true | Whether to steer the trim towards the Dante devices' preferred rate while leading \[see [Automatic Trim](#automatic-trim)\]. Shared by the group. |
 | `ntp_hwtimestamp` | true | Whether chrony may use hardware timestamps on the management interface, where it's safe \[see [Hardware Timestamps for NTP](#hardware-timestamps-for-ntp)\]. |
+| `ntp_hwtimestamp_share` | false | Whether chrony may share the PTP interface's NIC for those timestamps, given three measured slots \[see [Hardware Timestamps for NTP](#hardware-timestamps-for-ntp)\]. |
 | `ptpv1` | `fallback` | When to serve PTPv1: `fallback`, `always`, `off`, or `only` (instead of PTPv2) \[see [When It Serves](#when-it-serves)\]. |
 | `probe_timestamps` | true | Whether to probe the PTP interface's transmit timestamp slots during a setup from scratch \[see [Transmit Timestamp Slots](#transmit-timestamp-slots)\]. |
 | `check_updates` | true | Whether to ask GitHub once a day for a newer Virgil, and say so \[see [Checking for Updates](#checking-for-updates)\]. Nothing is installed. |
@@ -745,6 +758,7 @@ The web UI's API is on ports 443 and 8740. Reading is open to anyone who can rea
 | `GET /api/v1/session`, `POST /api/v1/login`, `POST /api/v1/logout` | Logging in and out. |
 | `POST /api/v1/lead`, `/stop`, `/start` | Becoming leader, and stopping and starting the timing services. |
 | `POST /api/v1/trim`, `/auto-trim`, `/ptpv1`, `/probe-timestamps`, `/check-updates`, `/web-interfaces` | Settings. |
+| `POST /api/v1/ntp` | chrony's hardware timestamps: `enabled` and `share`. chrony restarts to apply them. |
 | `POST /api/v1/network` | The network switches. Turning one off needs `"accept": true`; without it, the reply is a 409 saying what turning it off means. |
 | `POST /api/v1/device` | A Dante device's enforce settings. With `virgil` set to another member's ID, the change is passed to that member. |
 | `GET`, `POST /api/v1/interfaces` | Listing and choosing interfaces. |

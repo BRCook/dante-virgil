@@ -205,6 +205,25 @@ def test_ntp_hardware_timestamps_never_on_the_ptp_nic(tmp_path, monkeypatch):
     assert "hwtimestamp" not in (generated / "chrony.conf").read_text()
 
 
+def test_ntp_hardware_timestamps_on_the_ptp_nic_when_shared_with_slots_enough(tmp_path, monkeypatch):
+    """Sharing needs the request to allow it, and a NIC probed with at least three slots: virgil-root checks."""
+    from virgil import timestamping
+
+    monkeypatch.setitem(INTERFACES, "enp1s1",
+                        Interface("enp1s1", "ff:ff", "igc", True, True, TimestampingInfo(HARDWARE, 0, 3, 3)))
+    found = {"slots": timestamping.Slots(4, "probe", shareable=True, margin=4, senders=4)}
+    monkeypatch.setattr(timestamping, "slots_for", lambda *args, **kwargs: found["slots"])
+    generated = _prepare(tmp_path, _follower("enp1s0", ntp_hwtimestamp="enp1s1"))  # not allowed by the request
+    assert "hwtimestamp" not in (generated / "chrony.conf").read_text()
+    generated = _prepare(tmp_path, _follower("enp1s0", ntp_hwtimestamp="enp1s1", ntp_hwtimestamp_shared=True))
+    assert "hwtimestamp enp1s1 rxfilter all" in (generated / "chrony.conf").read_text()
+    generated = _prepare(tmp_path, _follower("enp1s0", ntp_hwtimestamp="enp1s0", ntp_hwtimestamp_shared=True))
+    assert "hwtimestamp enp1s0 rxfilter all" in (generated / "chrony.conf").read_text()  # one interface for both
+    found["slots"] = timestamping.Slots(2, "probe", shareable=True)
+    generated = _prepare(tmp_path, _follower("enp1s0", ntp_hwtimestamp="enp1s1", ntp_hwtimestamp_shared=True))
+    assert "hwtimestamp" not in (generated / "chrony.conf").read_text()
+
+
 def no_commands(args, **kwargs):
     import subprocess as sp
 

@@ -64,6 +64,8 @@ class TimingRequest:
     tuning: Tuning = Tuning()
     # The management interface, if chrony should use its hardware timestamps.
     ntp_hwtimestamp: str | None = None
+    # Whether that interface may share the PTP interface's NIC (see timestamping.can_share_with_ntp).
+    ntp_hwtimestamp_shared: bool = False
     # Whether virgil-root may measure the PTP interface's transmit timestamp slots during a setup from scratch.
     probe_timestamps: bool = True
     # Whether ptp4l serves PTPv2. Without it (the "only" PTPv1 mode), virgil-root sets the NIC up for
@@ -183,6 +185,10 @@ def from_json(text: str | bytes) -> TimingRequest:
     if hwtimestamp is not None and (not isinstance(hwtimestamp, str) or not INTERFACE_NAME.fullmatch(hwtimestamp)):
         raise RequestError("ntp_hwtimestamp is not a valid interface name")
 
+    shared = data.get("ntp_hwtimestamp_shared", False)
+    if not isinstance(shared, bool):
+        raise RequestError("ntp_hwtimestamp_shared must be true or false")
+
     probe = data.get("probe_timestamps", True)
     if not isinstance(probe, bool):
         raise RequestError("probe_timestamps must be true or false")
@@ -202,6 +208,7 @@ def from_json(text: str | bytes) -> TimingRequest:
         use_nic_profile=use_profile,
         tuning=_tuning(data.get("tuning", {})),
         ntp_hwtimestamp=hwtimestamp,
+        ntp_hwtimestamp_shared=shared,
         probe_timestamps=probe,
         serve_ptpv2=serve_ptpv2,
         **keys,

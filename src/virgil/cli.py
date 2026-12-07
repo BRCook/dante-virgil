@@ -269,7 +269,8 @@ def cmd_config_set(args: argparse.Namespace) -> int:
                 and not confirm(f"{NETWORK_SWITCHES[key]} Turn it off?", False, args.yes):
             raise CliError("not changed")
         setattr(config, key, value.lower() == "true")
-    elif key in ("observe_only", "auto_trim", "ntp_hwtimestamp", "probe_timestamps", "check_updates"):
+    elif key in ("observe_only", "auto_trim", "ntp_hwtimestamp", "ntp_hwtimestamp_share", "probe_timestamps",
+                 "check_updates"):
         if value.lower() not in ("true", "false"):
             raise CliError(f"{key} must be true or false")
         if key == "auto_trim":
@@ -1218,7 +1219,8 @@ def build_parser() -> argparse.ArgumentParser:
     config_commands.add_parser("show", help="print the config file").set_defaults(func=cmd_config_show)
     config_set = config_commands.add_parser("set", help="change a setting")
     config_set.add_argument("key", choices=["name", "ptp_interface", "mgmt_interface", "trim_ppb", "observe_only",
-                                            "auto_trim", "ntp_hwtimestamp", "ptpv1", "probe_timestamps", "check_updates",
+                                            "auto_trim", "ntp_hwtimestamp", "ntp_hwtimestamp_share", "ptpv1",
+                                            "probe_timestamps", "check_updates",
                                             "phc2sys_kp", "phc2sys_ki", "chrony_filter", "web_interfaces",
                                             *NETWORK_SWITCHES])
     config_set.add_argument("value")

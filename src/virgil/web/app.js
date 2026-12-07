@@ -419,7 +419,7 @@ function renderSettings() {
   const can = session.logged_in;
   const left = [...networkSection(can), ...(interfaces ? webInterfacesPart(can)
     : [el("h3", {}, "Web UI"), el("p", { class: "hint" }, "Loading…")])];
-  const right = [...certificateSection(), ...softwareSection(can)];
+  const right = [...ntpSection(can), ...certificateSection(), ...softwareSection(can)];
   const parts = [];
   if (!can) {
     parts.push(el("p", { class: "hint" }, session.password_set ? "Log in to make changes."
@@ -428,6 +428,29 @@ function renderSettings() {
   parts.push(el("div", { class: "this-columns" },
     el("div", { class: "this-column" }, left), el("div", { class: "this-column" }, right)));
   replace("settings", ...parts);
+}
+
+// chrony's hardware timestamps on the management interface, and whether it may share the PTP interface's NIC.
+function ntpSection(can) {
+  const ntp = status.ntp || {};
+  const save = (body, done) => act("/api/v1/ntp", body, done);
+  const enabled = el("input", { type: "checkbox", checked: ntp.enabled !== false, disabled: !can,
+    onchange: (event) => save({ enabled: event.target.checked },
+      event.target.checked ? "Hardware timestamps for NTP on" : "Hardware timestamps for NTP off") });
+  const share = el("input", { type: "checkbox", checked: !!ntp.share, disabled: !can || ntp.enabled === false,
+    onchange: (event) => save({ share: event.target.checked },
+      event.target.checked ? "chrony may share the PTP interface's NIC" : "chrony won't share the PTP interface's NIC") });
+  const now = ntp.interface ? `chrony uses hardware timestamps on ${ntp.interface}${ntp.shared ? ", shared with ptp4l" : ""}.`
+    : `chrony uses software timestamps: ${ntp.reason || "unknown"}.`;
+  return [
+    el("h3", {}, "NTP"),
+    el("div", {}, el("label", { class: "check", title: "chrony timestamps NTP in hardware on the management interface, where it can." },
+      enabled, "Hardware timestamps for NTP")),
+    el("div", {}, el("label", { class: "check", title: "Lets chrony use the PTP interface's NIC as well, when it has at least 3 transmit timestamp slots, measured." },
+      share, "Share the PTP interface's NIC")),
+    el("p", { class: "hint" }, now),
+    el("p", { class: "hint" }, "A change restarts chrony. On a follower, the clock then settles again."),
+  ];
 }
 
 // [setting, label, hover, name in the warning when it's off]

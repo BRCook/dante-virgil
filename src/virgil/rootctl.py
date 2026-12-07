@@ -82,15 +82,22 @@ def prepare(
 
     hwtimestamp = None
     if request.ntp_hwtimestamp is not None:
-        # Only if the interface really does timestamp in hardware, and never on the NIC ptp4l uses: not the PTP
-        # interface itself, and not another port sharing its hardware clock (see Daemon.ntp_hwtimestamp_interface).
+        # Only if the interface really does timestamp in hardware. On the NIC ptp4l uses (the PTP interface itself,
+        # or another port or VLAN sharing its hardware clock), only when the request allows sharing and the NIC
+        # has slots enough, checked again here (see Daemon.ntp_hwtimestamp_state).
         interface = lookup(request.ntp_hwtimestamp)
         ptp = lookup(request.ptp_interface)
-        shares_phc = (ptp is not None and interface is not None and ptp.timestamping is not None
-                      and interface.timestamping is not None and ptp.timestamping.phc_index >= 0
-                      and ptp.timestamping.phc_index == interface.timestamping.phc_index)
+        shares = request.ntp_hwtimestamp == request.ptp_interface or (
+            ptp is not None and interface is not None and ptp.timestamping is not None
+            and interface.timestamping is not None and ptp.timestamping.phc_index >= 0
+            and ptp.timestamping.phc_index == interface.timestamping.phc_index)
+        if shares:
+            from virgil import timestamping
+
+            slots = timestamping.slots_for(request.ptp_interface, ptp.driver if ptp is not None else None)
+            shares_safely = request.ntp_hwtimestamp_shared and timestamping.can_share_with_ntp(slots)
         if interface is not None and interface.physical and interface.mode is Timestamping.HARDWARE \
-                and interface.name != request.ptp_interface and not shares_phc:
+                and (not shares or shares_safely):
             hwtimestamp = interface.name
     keys = [(k, v) for k, v in ((request.ntp_key_id, request.ntp_key),
                                 (request.ntp_previous_key_id, request.ntp_previous_key)) if k is not None]

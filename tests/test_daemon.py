@@ -716,6 +716,33 @@ def test_when_chrony_gets_hardware_timestamps(tmp_path):
     assert a.ntp_hwtimestamp_interface(lookup) is None
 
 
+def test_chrony_shares_the_ptp_nic_only_when_allowed_and_it_has_slots(tmp_path, monkeypatch):
+    from tests.test_setup import HARDWARE, INTERFACES
+    from virgil import timestamping
+    from virgil.interfaces import Interface, TimestampingInfo
+
+    interfaces = dict(INTERFACES)
+    # Management untagged on the i226, Dante on VLAN 20 of it: one hardware clock (/dev/ptp0).
+    interfaces["enp1s0.20"] = Interface("enp1s0.20", "ff", "igc", True, True, TimestampingInfo(HARDWARE, 0, 3, 3),
+                                        vlan_parent="enp1s0", vlan_id=20)
+    paths, identities, configs = make_pair(tmp_path)
+    a = Daemon(paths["A"], identities["A"])
+    c = a.config
+    c.ptp_interface, c.mgmt_interface = "enp1s0.20", "enp1s0"
+    slots = {"now": timestamping.Slots(4, "probe", shareable=True, margin=4, senders=4)}
+    monkeypatch.setattr(a, "ptp_slots", lambda: slots["now"])
+    state = lambda: a.ntp_hwtimestamp_state(interfaces.get)  # noqa: E731
+    assert state() == (None, False, "enp1s0 is on enp1s0.20's NIC, and sharing it is off")
+    c.ntp_hwtimestamp_share = True
+    assert state() == ("enp1s0", True, "")
+    slots["now"] = timestamping.Slots(2, "probe", shareable=True)
+    assert state()[0] is None and "has 2 transmit timestamp slots, and sharing needs 3" in state()[2]
+    slots["now"] = timestamping.Slots(1, "evidence")
+    assert state()[0] is None and "lost transmit timestamps" in state()[2]
+    slots["now"] = timestamping.Slots(None, "unknown")
+    assert state()[0] is None and "measured" in state()[2]
+
+
 def test_dhcp_names_are_set_on_start_and_on_change(tmp_path):
     paths, identities, configs = make_pair(tmp_path)
     a = Daemon(paths["A"], identities["A"])

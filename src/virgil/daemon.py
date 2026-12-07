@@ -323,38 +323,50 @@ class Daemon:
             log.info("The timing services are running; keeping them as they are until the election decides")
 
     def ntp_hwtimestamp_interface(self, lookup=get_interface) -> str | None:
-        """The management interface, if chrony can use its hardware timestamps.
+        """The management interface, if chrony can use its hardware timestamps."""
+        return self.ntp_hwtimestamp_state(lookup)[0]
 
-        Never on the NIC ptp4l uses: not the same interface, and not another
-        port sharing its hardware clock. Hardware timestamps are only ever
-        used by one program per NIC.
+    def ntp_hwtimestamp_state(self, lookup=get_interface) -> tuple[str | None, bool, str]:
+        """Whether chrony uses the management interface's hardware timestamps: the interface (or None), whether
+        it shares the PTP interface's NIC, and why not, when it doesn't.
+
+        On the NIC ptp4l uses (the same interface, a VLAN on it, or another port sharing its hardware clock), only
+        with ntp_hwtimestamp_share on and slots enough for everyone (see timestamping.can_share_with_ntp).
         """
         config = self.config
-        if not config.ntp_hwtimestamp or config.mgmt_interface is None:
-            return None
-        if config.mgmt_interface == config.ptp_interface:
-            return None
-        interface = lookup(config.mgmt_interface)
+        mgmt, ptp_name = config.mgmt_interface, config.ptp_interface
+        if not config.ntp_hwtimestamp:
+            return None, False, "turned off"
+        if mgmt is None:
+            return None, False, "no management interface"
+        interface = lookup(mgmt)
         if interface is None or not interface.physical or interface.mode is not Timestamping.HARDWARE:
-            return None
-        ptp = lookup(config.ptp_interface) if config.ptp_interface else None
-        if ptp is not None and ptp.timestamping is not None and interface.timestamping is not None \
-                and ptp.timestamping.phc_index >= 0 \
-                and ptp.timestamping.phc_index == interface.timestamping.phc_index:
-            return None  # another port on the same card, sharing its hardware clock
-        return config.mgmt_interface
+            return None, False, f"{mgmt} can't timestamp in hardware"
+        ptp = lookup(ptp_name) if ptp_name else None
+        shares = mgmt == ptp_name or (
+            ptp is not None and ptp.timestamping is not None and interface.timestamping is not None
+            and ptp.timestamping.phc_index >= 0 and ptp.timestamping.phc_index == interface.timestamping.phc_index)
+        if not shares:
+            return mgmt, False, ""
+        if not config.ntp_hwtimestamp_share:
+            return None, False, f"{mgmt} is on {ptp_name}'s NIC, and sharing it is off"
+        slots = self.ptp_slots()
+        if not timestamping.can_share_with_ntp(slots):
+            return None, False, f"{ptp_name}'s NIC {timestamping.ntp_sharing_reason(slots)}"
+        return mgmt, True, ""
 
     def build_request(self, target: Target) -> TimingRequest | None:
         config = self.config
         if config.ptp_interface is None:
             return None
         networks = list(self.networks)
+        hwtimestamp, shared, _ = self.ntp_hwtimestamp_state()
         if target.role is Role.LEADER:
             if not networks:
                 log.warning("The management interface is not connected. No follower can sync to this Virgil.")
             return TimingRequest(Role.LEADER, config.ptp_interface, None, tuple(networks),
                                  config.trim_ppb, config.nic_profile is not None,
-                                 ntp_hwtimestamp=self.ntp_hwtimestamp_interface(),
+                                 ntp_hwtimestamp=hwtimestamp, ntp_hwtimestamp_shared=shared,
                                  probe_timestamps=config.probe_timestamps, serve_ptpv2=self.wants_ptpv2(),
                                  tuning=Tuning(phc2sys_kp=config.phc2sys_kp, phc2sys_ki=config.phc2sys_ki,
                                              filter=config.chrony_filter), **self.ntp_keys())
@@ -367,7 +379,7 @@ class Daemon:
             return None
         return TimingRequest(Role.FOLLOWER, config.ptp_interface, leader, tuple(networks or [leader]),
                              config.trim_ppb, config.nic_profile is not None,
-                             ntp_hwtimestamp=self.ntp_hwtimestamp_interface(),
+                             ntp_hwtimestamp=hwtimestamp, ntp_hwtimestamp_shared=shared,
                              probe_timestamps=config.probe_timestamps, serve_ptpv2=self.wants_ptpv2(),
                              tuning=Tuning(phc2sys_kp=config.phc2sys_kp, phc2sys_ki=config.phc2sys_ki,
                                              filter=config.chrony_filter), **self.ntp_keys())
@@ -2352,6 +2364,7 @@ class Daemon:
                 "trim_ppb": self.config.trim_ppb,
                 "ntp_hwtimestamp": (self.timing.request.ntp_hwtimestamp
                                     if self.timing is not None and self.timing.request is not None else None),
+                "ntp": self.ntp_status(),
                 "auto_trim": {"enabled": self.config.auto_trim, "last": self.last_trim, "paused": self.trim_paused,
                               "paused_at": self.trim_paused_wall},
                 "serving": {
@@ -2517,6 +2530,14 @@ class Daemon:
             log.warning("Couldn't update the DHCP lease names: %s", error)
             return
         self.dhcp_names_for = wanted
+
+    def ntp_status(self) -> dict:
+        """chrony's hardware timestamps, for the Settings page: the settings, and what's in use and why."""
+        def read() -> dict:
+            interface, shared, reason = self.ntp_hwtimestamp_state()
+            return {"enabled": self.config.ntp_hwtimestamp, "share": self.config.ntp_hwtimestamp_share,
+                    "interface": interface, "shared": shared, "reason": reason}
+        return self._briefly(("ntp", self.config.ntp_hwtimestamp, self.config.ntp_hwtimestamp_share), read)
 
     def network_status(self) -> dict:
         """The network switches, for the web UI and virgilctl, and whether the PTP interface has a default route."""

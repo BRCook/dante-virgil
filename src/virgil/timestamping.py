@@ -123,6 +123,25 @@ class Slots:
                 "margin": self.margin, "description": self.describe(), "short": self.short(), "reason": self.reason()}
 
 
+# Transmit timestamp slots a NIC needs before chrony may share it with ptp4l: one each for ptp4l, PTPv1 and chrony.
+NTP_SHARING_SLOTS = 3
+
+
+def can_share_with_ntp(slots: Slots) -> bool:
+    """Whether chrony may use the PTP interface's NIC for hardware timestamps too: only with enough slots, measured
+    by the probe, and never after the card has been seen losing timestamps."""
+    return slots.source == "probe" and slots.count is not None and slots.count >= NTP_SHARING_SLOTS
+
+
+def ntp_sharing_reason(slots: Slots) -> str:
+    """Why chrony can't share the NIC, to follow "the PTP interface's NIC"."""
+    if slots.source == "evidence":
+        return "has lost transmit timestamps before"
+    if slots.count is None:
+        return "hasn't had its transmit timestamp slots measured yet"
+    return f"has {slots.count_text} transmit timestamp slots, and sharing needs {NTP_SHARING_SLOTS}"
+
+
 def card_key(interface: str, driver: str | None, release: str | None = None) -> str:
     """Evidence belongs to one card, on one driver, on one kernel: an update may change things."""
     return f"{interface}|{driver or 'unknown'}|{release or platform.release()}"
