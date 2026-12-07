@@ -4,6 +4,14 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def private_chrony_additions(tmp_path, monkeypatch):
+    """virgil-root's prepare makes the folder for chrony additions in the test's own folder, never in /etc/chrony."""
+    from virgil import rootctl
+
+    monkeypatch.setattr(rootctl, "CHRONY_EXTRA_DIR", str(tmp_path / "chrony-additions"))
+
+
+@pytest.fixture(autouse=True)
 def private_event_history(tmp_path, monkeypatch):
     """Every test daemon records its events in the test's own folder, never in /var/lib/dante-virgil."""
     from virgil import daemon as module

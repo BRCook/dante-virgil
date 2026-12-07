@@ -30,6 +30,7 @@ from virgil.generate import (
     Command,
     Role,
     TimingSetup,
+    CHRONY_EXTRA_DIR,
     chrony_conf,
     chrony_keys,
     hwstamp_ctl_args,
@@ -70,6 +71,27 @@ def resolve_setup(
         profile=interface.profile if use_nic_profile else None,
         trim_ppb=trim_ppb,
     )
+
+
+CHRONY_EXTRA_README = """\
+# chrony settings of your own, for Virgil's chronyd. Every *.conf file in this
+# folder is read after the configuration Virgil generates, in name order, and a
+# later directive overrides an earlier one. Apply a change with:
+#   sudo systemctl restart dante-virgil-chrony
+"""
+
+
+def _make_chrony_extra_dir(folder: Path | None = None) -> None:
+    """The folder for chrony settings of the person's own (see generate.CHRONY_EXTRA_DIR), with a note in it: chrony
+    is only sure to accept the folder when it exists."""
+    folder = folder or Path(CHRONY_EXTRA_DIR)
+    try:
+        folder.mkdir(mode=0o755, parents=False, exist_ok=True)
+        note = folder / "00-about.conf"
+        if not note.exists():
+            atomic_write(note, CHRONY_EXTRA_README.encode(), mode=0o644)
+    except OSError as error:
+        print(f"virgil-root: couldn't set up {folder}: {error}", file=sys.stderr)
 
 
 def prepare(
@@ -126,6 +148,7 @@ def prepare(
 
     atomic_write(generated / "ptp4l.conf", ptp4l_conf(setup, request.tuning).encode())
     _write_keys(generated / "chrony.keys", keys)
+    _make_chrony_extra_dir()
     atomic_write(generated / "chrony.conf", chrony.encode())
     env = generated / "phc2sys.env"
     if phc2sys is None:

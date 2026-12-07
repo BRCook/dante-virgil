@@ -83,6 +83,7 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | `/etc/dante-virgil/virgil.toml` | This Virgil's configuration \[see [Configuration](#configuration)\]. |
 | `/etc/dante-virgil/tls/` | This Virgil's identity certificate and key \[see [TLS](#tls)\], plus `web/` for an imported web certificate. |
 | `/run/dante-virgil/` | Requests for `virgil-root`, the timing services' current state, and the control socket `virgilctl` uses to reach `virgild`. |
+| `/etc/chrony/dante-virgil.d/` | chrony settings of your own, read after Virgil's \[see [chrony Additions](#chrony-additions)\]. Removed by a purge. |
 | `/run/dante-virgil-public/` | `network.json`, Virgil's network choices for other programs \[see [For Other Programs](#for-other-programs)\]. |
 | `/run/dante-virgil-generated/` | The configs `virgil-root prepare` generates, and `chrony.keys` \[see [Authenticated NTP](#authenticated-ntp)\]. |
 | `/var/lib/dante-virgil/` | `events.jsonl` (the history of alerts and the group's events, which survives reboots), `recordings/` (logging sessions), `timestamping.json` (NICs caught losing transmit timestamps; see [Transmit Timestamp Slots](#transmit-timestamp-slots)) and `contacts.json` (where each member last answered; see [Finding Each Other](#finding-each-other)). |
@@ -171,6 +172,17 @@ A setup from scratch stops everything, then (on a follower) steps the system clo
 ### Software Timestamping
 
 A Virgil can use a PTP interface without hardware timestamping, but it's not a good idea. Such an interface has no PHC, so ptp4l serves the system clock directly (`-S`), and phc2sys doesn't run. This is only meant for testing. Software timestamps are taken whenever the kernel gets around to handling a packet, so they wobble by far more than a Dante device's clock can tolerate in live use. Will it work? Probably. However, any sort of load on the system that affects when the processor has time to stamp packets will cause significant jitter, which will not be pretty. For as long as a Virgil's PTP interface only has software timestamping, a warning will be displayed and distributed via heartbeat.
+
+### chrony Additions
+
+chrony's configuration ends with `confdir /etc/chrony/dante-virgil.d`. Every `*.conf` file there is read after the configuration Virgil generates, in name order, and a later directive overrides an earlier one. For example, chrony's logs:
+
+```
+logdir /var/log/chrony
+log measurements statistics tracking
+```
+
+`virgil-root` makes the folder, owned by root, with a `00-about.conf` that holds only comments. Apply a change with `sudo systemctl restart dante-virgil-chrony`. Debian's AppArmor profile for chronyd allows reading `/etc/chrony` and writing `/var/log/chrony`; a directive that reaches anywhere else may be refused.
 
 ### Hardware Timestamps for NTP
 

@@ -621,3 +621,18 @@ def test_commands_are_only_looked_up_in_system_folders(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/local/bin")
     assert rootctl.system_command("ip") != str(planted)
     assert "/usr/local" not in rootctl.SYSTEM_PATH
+
+
+def test_chrony_reads_additions_from_a_folder_virgil_root_makes(tmp_path):
+    from pathlib import Path
+
+    from virgil import rootctl
+
+    generated = _prepare(tmp_path, _follower("enp1s0"))
+    assert (generated / "chrony.conf").read_text().endswith(
+        "\n# Your own additions: every *.conf file here, in name order\nconfdir /etc/chrony/dante-virgil.d\n")
+    folder = Path(rootctl.CHRONY_EXTRA_DIR)
+    assert folder.is_dir() and "dante-virgil-chrony" in (folder / "00-about.conf").read_text()
+    (folder / "00-about.conf").write_text("# edited\n")
+    _prepare(tmp_path, _follower("enp1s0"))
+    assert (folder / "00-about.conf").read_text() == "# edited\n"  # left as it is

@@ -163,14 +163,21 @@ def chrony_follower_conf(leader: str, allow: list[str], tuning: Tuning = DEFAULT
     return "\n".join(lines)
 
 
+# chrony settings of the person's own, read after Virgil's: a later directive overrides an earlier one. Root's
+# alone to write, and readable by chronyd under Debian's AppArmor profile, which allows /etc/chrony.
+CHRONY_EXTRA_DIR = "/etc/chrony/dante-virgil.d"
+
+
 def chrony_conf(role: Role, setup: TimingSetup, allow: list[str], leader: str | None = None,
                 tuning: Tuning = DEFAULT_TUNING, hwtimestamp: str | None = None, keyfile: str | None = None,
                 key_id: int | None = None) -> str:
     if role is Role.LEADER:
-        return chrony_leader_conf(setup, allow, hwtimestamp, keyfile)
-    if leader is None:
+        conf = chrony_leader_conf(setup, allow, hwtimestamp, keyfile)
+    elif leader is None:
         raise ValueError("a follower needs a leader")
-    return chrony_follower_conf(leader, allow, tuning, hwtimestamp, keyfile, key_id)
+    else:
+        conf = chrony_follower_conf(leader, allow, tuning, hwtimestamp, keyfile, key_id)
+    return conf + f"\n# Your own additions: every *.conf file here, in name order\nconfdir {CHRONY_EXTRA_DIR}\n"
 
 
 def phc2sys_args(setup: TimingSetup, tuning: Tuning = DEFAULT_TUNING) -> list[str] | None:
