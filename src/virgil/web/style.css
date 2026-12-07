@@ -13,8 +13,9 @@
   --radius-node: 10px;
   --radius-control: 6px;
 }
+/* Dark when the device is, unless this browser chose light; or when this browser chose dark (see setUpTheme). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #161a21;
     --panel: #1f242d;
     --ink: #e4e8ee;
@@ -24,6 +25,17 @@
     --focus: #6ea2ff;
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161a21;
+  --panel: #1f242d;
+  --ink: #e4e8ee;
+  --muted: #97a1ae;
+  --line: #313846;
+  --amber: #e8a33d;
+  --focus: #6ea2ff;
+}
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 html { background: var(--bg); color: var(--ink); }

@@ -319,4 +319,5 @@ loadGraphs();
 setInterval(() => { if (!replaying) loadGraphs(); }, 2000);  // a replay fetches its own, as it moves
 document.getElementById("units").addEventListener("change", () => renderGraphs());
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderGraphs());
+document.addEventListener("virgil-theme", () => renderGraphs());
 window.addEventListener("resize", () => renderGraphs());

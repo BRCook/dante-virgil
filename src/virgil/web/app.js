@@ -74,6 +74,29 @@ function setUpUnits() {
     render();
   });
 }
+// Light or dark: as the device is set ("auto"), or chosen for this browser.
+const THEMES = { auto: "Auto", light: "Light", dark: "Dark" };
+let theme = "auto";
+try { theme = THEMES[localStorage.getItem("virgil-theme")] ? localStorage.getItem("virgil-theme") : "auto"; } catch { /* private browsing */ }
+
+function applyTheme() {
+  if (theme === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  document.dispatchEvent(new Event("virgil-theme"));  // graphs.js redraws in the new colours
+}
+applyTheme();
+
+function setUpTheme() {
+  const select = document.getElementById("theme");
+  for (const [key, label] of Object.entries(THEMES)) select.append(el("option", { value: key }, label));
+  select.value = theme;
+  select.addEventListener("change", () => {
+    theme = select.value;
+    try { localStorage.setItem("virgil-theme", theme); } catch { /* private browsing */ }
+    select.blur();
+    applyTheme();
+  });
+}
 const ppm = (ppb) => `${ppb >= 0 ? "+" : "-"}${Math.abs(ppb / 1000).toFixed(3)} ppm`;
 
 function describeState(state, leader) {
@@ -179,12 +202,12 @@ function collectWarnings() {
   } else if (status.netaudio && status.netaudio.running && status.netaudio.reachable === false) {
     warnings.push({ text: "netaudio is unreachable. Dante devices are not being monitored." });
   }
-  const network = status.network || {};
+  const network = onSettings() ? status.network || {} : {};  // shown on the Settings page only
   if (network.ptp_default_route) {
     warnings.push({ text: `The PTP interface${ptp.interface ? ` (${ptp.interface})` : ""} has a default route.`, fault: true });
   }
   const off = NETWORK_SWITCHES.filter(([key]) => network[key] === false).map(([, , , name]) => name);
-  if (off.length) warnings.push({ text: `Network management is off in Settings: ${off.join(", ")}.` });
+  if (off.length) warnings.push({ text: `Network management is off: ${off.join(", ")}.` });
   for (const m of (status.group || {}).members || []) {
     if (m.heard_ago === null || m.heard_ago > QUIET_AFTER) warnings.push({ text: `${m.name} isn't being heard from`, fault: true });
     for (const w of m.ptp_warnings || []) warnings.push({ text: `${m.name}: ${w}`, fault: true });
@@ -1417,6 +1440,7 @@ async function loadSession() {
 }
 
 setUpUnits();
+setUpTheme();
 window.addEventListener("hashchange", () => {
   delete shown.settings;
   render();

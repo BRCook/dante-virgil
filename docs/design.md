@@ -553,7 +553,7 @@ Once every member supports it \[see [What the Group Supports](#what-the-group-su
 
 Logging in gives a session cookie that lasts 12 hours. The cookie is marked `Secure`, `HttpOnly` and `SameSite=Strict`. After five wrong passwords in a minute from one address, further attempts from that address are refused (even with the right password) until the minute is up. Every change also needs an `X-Virgil-Request` header, so no other page can make changes on a logged-in user's behalf. Changing the password logs everyone out.
 
-The web UI has two pages. The main page holds what you watch and change during a show. Settings holds what you set once: network management, where the web UI answers, the web certificate, and software updates.
+The web UI has two pages. The main page holds what you watch and change during a show. Settings holds what you set once: network management, where the web UI answers, the web certificate, and software updates. The page is light or dark as your device is set, unless you choose one under **Theme** in the header. Each browser keeps its own choice.
 
 The page is plain HTML, CSS and JavaScript. A strict content security policy only lets it load its own files. It builds every part of the page with `textContent` rather than HTML strings for added security.
 
@@ -672,7 +672,7 @@ Each of the three can be turned off on its own, on the Settings page or with `vi
 | `manage_gateway` | Virgil removes its `dhcpcd.conf` block, and leaves default routes through the PTP interface in place. |
 | `offer_interface_setup` | Virgil stops offering to add stanzas. The stanzas it already added stay. |
 
-While any of them is off, the web UI and `virgilctl status` say so. Whatever the settings, both warn when the PTP interface has a default route.
+While any of them is off, the Settings page and `virgilctl status` say so. Whatever the settings, both warn when the PTP interface has a default route.
 
 ### For Other Programs
 
