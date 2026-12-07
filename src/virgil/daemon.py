@@ -160,6 +160,9 @@ LOG_SEND_TIMEOUT = 1800.0
 NETAUDIO_UNIT = "dante-virgil-netaudio.service"
 DHCP_NAMES_UNIT = "dante-virgil-dhcpnames.service"
 DHCP_NAMES_REQUEST = Path("/run/dante-virgil/dhcp-names.json")
+# Virgil's network choices, readable by every program on the box (see Daemon.publish_network).
+NETWORK_FILE = Path("/run/dante-virgil-public/network.json")
+NETWORK_FILE_VERSION = 1
 NETAUDIO_ENV = Path("/run/dante-virgil/netaudio.env")
 
 
@@ -214,9 +217,6 @@ class Daemon:
     systemd: roles.Systemd | None = field(default=None, init=False)
     clock: dict | None = field(default=None, init=False)
     # netaudio's UI: its app, and where it's listening (address to site).
-    netaudio_ui: web.AppRunner | None = field(default=None, init=False)
-    netaudio_ui_context: ssl.SSLContext | None = field(default=None, init=False)
-    netaudio_ui_sites: dict = field(default_factory=dict, init=False)
     alerts: Alerts | None = field(default=None, init=False)
     graphs: Recorder = field(default_factory=Recorder, init=False)
     # The link to each member, from pings: address to (last round trip, jitter), and late-packet counts.
@@ -277,8 +277,10 @@ class Daemon:
     contacts_path: Path = field(default=CONTACTS_PATH, init=False)
     contacts: dict[str, tuple[str, int]] = field(default_factory=dict, init=False)
     advert_history: dict[str, list] = field(default_factory=dict, init=False)
-    # The interfaces whose DHCP lease names were last set. They're only set again on a change.
+    # The interfaces and switches the DHCP lease names were last set for. They're only set again on a change.
     dhcp_names_for: tuple | None = field(default=None, init=False)
+    network_path: Path = field(default=NETWORK_FILE, init=False)
+    network_published: dict | None = field(default=None, init=False)
     # What auto-trim last did, for status.
     last_trim: dict | None = field(default=None, init=False)
     # (trim applied, consoles' average) for recent steps, and why auto-trim paused, if it has.
@@ -446,6 +448,7 @@ class Daemon:
         self.config_mtime = mtime
         self._config_on_disk = config_file.to_dict(self.config)
         self._trust_members()
+        self.publish_network()
         log.info("Reloaded the config")
         return True
 
@@ -474,6 +477,7 @@ class Daemon:
         config_file.save(self.config, self.config_path)
         self.config_mtime = self.config_path.stat().st_mtime
         self._config_on_disk = config_file.to_dict(self.config)
+        self.publish_network()
 
     # Heartbeats
 
@@ -2246,7 +2250,6 @@ class Daemon:
                 await self.discovery.stop()
                 self.discovery = None
             self.addresses = addresses
-            await self.bind_netaudio_ui()
             if addresses:
                 log.info("%s is at %s", interface, ", ".join(addresses))
                 self.discovery = discovery.Discovery(self.on_advert)
@@ -2344,7 +2347,8 @@ class Daemon:
                     "recovering": self.alerts.recovering_summaries(),
                     "recent": list(self.events.recent)[:50],
                 },
-                "dhcp_names": dhcp_lease_names(),
+                "dhcp_names": dhcp_lease_names() if self.config.manage_lease_names else {},
+                "network": self.network_status(),
                 "trim_ppb": self.config.trim_ppb,
                 "ntp_hwtimestamp": (self.timing.request.ntp_hwtimestamp
                                     if self.timing is not None and self.timing.request is not None else None),
@@ -2499,10 +2503,13 @@ class Daemon:
         """
         if not self.manage_timing:
             return
-        wanted = (self.config.ptp_interface, self.config.mgmt_interface)
+        config = self.config
+        wanted = (config.ptp_interface, config.mgmt_interface, config.manage_lease_names, config.manage_gateway)
         if wanted == self.dhcp_names_for and not add and not force:
             return
-        request = {"ptp_interface": wanted[0], "mgmt_interface": wanted[1], "add": list(add or [])}
+        request = {"ptp_interface": wanted[0], "mgmt_interface": wanted[1],
+                   "add": list(add or []) if config.offer_interface_setup else [],
+                   "lease_names": config.manage_lease_names, "gateway": config.manage_gateway}
         try:
             atomic_write(path, json.dumps(request).encode(), mode=0o640)
             (systemd or roles.Systemd()).start(DHCP_NAMES_UNIT, block=False)
@@ -2511,26 +2518,63 @@ class Daemon:
             return
         self.dhcp_names_for = wanted
 
-    async def bind_netaudio_ui(self) -> None:
-        """Listen for netaudio's UI on the management addresses and loopback only, following them as they change.
+    def network_status(self) -> dict:
+        """The network switches, for the web UI and virgilctl, and whether the PTP interface has a default route."""
+        config = self.config
+        ptp = config.ptp_interface
+        return {
+            "manage_lease_names": config.manage_lease_names,
+            "manage_gateway": config.manage_gateway,
+            "offer_interface_setup": config.offer_interface_setup,
+            "ptp_default_route": bool(ptp) and ptp != config.mgmt_interface and ptp in default_route_interfaces(),
+        }
 
-        Loopback stays for SSH tunnels. The PTP interface never gets it: the
-        Dante network has no business with it.
+    def network_choices(self) -> dict:
+        """What network.json holds: which interface is which, and which network management is on."""
+        config = self.config
+        return {
+            "version": NETWORK_FILE_VERSION,
+            "ptp_interface": config.ptp_interface,
+            "mgmt_interface": config.mgmt_interface,
+            "web_interfaces": config.web_interfaces,
+            "manages_lease_names": config.manage_lease_names,
+            "manages_gateway": config.manage_gateway,
+            "offers_interface_setup": config.offer_interface_setup,
+        }
+
+    def publish_network(self) -> None:
+        """Write network.json for other programs on the box, when its contents change.
+
+        It's removed when virgild stops (other than to restart). After a crash or a power cut an old copy can
+        remain: a reader trusts it only while dante-virgil.service is active.
         """
-        if self.netaudio_ui is None:
+        choices = self.network_choices()
+        if choices == self.network_published:
             return
-        wanted = {"127.0.0.1", *self.addresses}
-        for address in list(self.netaudio_ui_sites):
-            if address not in wanted:
-                await self.netaudio_ui_sites.pop(address).stop()
-        for address in sorted(wanted - set(self.netaudio_ui_sites)):
-            site = web.TCPSite(self.netaudio_ui, address, NETAUDIO_PROXY_PORT, ssl_context=self.netaudio_ui_context)
-            try:
-                await site.start()
-            except OSError as error:
-                log.warning("Couldn't serve netaudio's UI on %s:%d: %s", address, NETAUDIO_PROXY_PORT, error)
-                continue
-            self.netaudio_ui_sites[address] = site
+        try:
+            if not self.network_path.parent.is_dir():  # made at boot by tmpfiles.d
+                raise FileNotFoundError(f"no folder {self.network_path.parent}")
+            atomic_write(self.network_path, (json.dumps(choices, indent=2) + "\n").encode(), mode=0o644)
+        except OSError as error:
+            if self.network_published is None:
+                log.warning("Couldn't write %s: %s", self.network_path, error)
+            self.network_published = {}
+            return
+        self.network_published = choices
+
+    def withdraw_network(self) -> None:
+        self.network_path.unlink(missing_ok=True)
+        self.network_published = None
+
+    def netaudio_web(self) -> web.Application:
+        """netaudio's UI, passed through behind Virgil's login, on the same interfaces as the web UI (see
+        web_allowed). netaudio itself is reached on loopback."""
+        def logged_in(token: str | None) -> bool:
+            return self.web is not None and self.web.sessions.valid(token)
+
+        app = netaudio_app(logged_in)
+        app.middlewares.append(interface_guard(self.web_allowed))
+        return app
 
     def request_restart(self, delay: float = 1.0) -> None:
         """Restart virgild shortly, once the current reply has gone out.
@@ -2673,6 +2717,21 @@ def _merge(before: dict, ours: dict, theirs: dict) -> dict:
     return merged
 
 
+def default_route_interfaces(path: Path = Path("/proc/net/route")) -> set[str]:
+    """The interfaces with an IPv4 default route, from the kernel's routing table."""
+    found = set()
+    try:
+        lines = path.read_text().splitlines()[1:]
+    except OSError:
+        return found
+    for line in lines:
+        fields = line.split()
+        # Iface Destination Gateway Flags RefCnt Use Metric Mask ...: a default route has destination and mask 0.
+        if len(fields) >= 8 and fields[1] == "00000000" and fields[7] == "00000000":
+            found.add(fields[0])
+    return found
+
+
 def dhcp_lease_names() -> dict[str, str]:
     """The DHCP lease name each kind of interface asks for."""
     from virgil.dhcpnames import host_label
@@ -2708,14 +2767,13 @@ async def start_extras(daemon: Daemon, host: str, public: web.AppRunner) -> list
     except OSError as error:
         log.warning("Couldn't redirect HTTP on port %d: %s", HTTP_PORT, error)
     if daemon.systemd is not None:  # netaudio is installed
-        def logged_in(token: str | None) -> bool:
-            return daemon.web is not None and daemon.web.sessions.valid(token)
-
-        netaudio = web.AppRunner(netaudio_app(logged_in), access_log=None)
+        netaudio = web.AppRunner(daemon.netaudio_web(), access_log=None)
         await netaudio.setup()
         runners.append(netaudio)
-        daemon.netaudio_ui, daemon.netaudio_ui_context = netaudio, context
-        await daemon.bind_netaudio_ui()
+        try:
+            await web.TCPSite(netaudio, host, NETAUDIO_PROXY_PORT, ssl_context=context).start()
+        except OSError as error:
+            log.warning("Couldn't serve netaudio's UI on port %d: %s", NETAUDIO_PROXY_PORT, error)
     return runners
 
 
@@ -2741,6 +2799,7 @@ async def serve(daemon: Daemon, host: str) -> None:
     daemon.start_ptp_watch()
     daemon.start_consoles()
     daemon.update_dhcp_names()
+    daemon.publish_network()
     extras = await start_extras(daemon, host, public)
     jobs = [daemon.watch_config(), daemon.watch_network(), daemon.send_heartbeats(), daemon.run_election(),
             daemon.tidy_ptp(), daemon.watch_consoles(), daemon.watch_clock(), daemon.watch_trim(),
@@ -2776,6 +2835,8 @@ async def serve(daemon: Daemon, host: str) -> None:
         await public.cleanup()
         await group.cleanup()
         await control.cleanup()
+        if not daemon.restart.is_set():
+            daemon.withdraw_network()
 
 
 def main(argv: list[str] | None = None) -> int:

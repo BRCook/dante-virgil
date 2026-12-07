@@ -731,10 +731,65 @@ def test_dhcp_names_are_set_on_start_and_on_change(tmp_path):
     a.update_dhcp_names(Systemd(), request)
     a.update_dhcp_names(Systemd(), request)  # nothing changed
     assert started == ["dante-virgil-dhcpnames.service"]
-    assert json.loads(request.read_text()) == {"ptp_interface": "enp1s0", "mgmt_interface": "enp5s0", "add": []}
+    assert json.loads(request.read_text()) == {"ptp_interface": "enp1s0", "mgmt_interface": "enp5s0", "add": [],
+                                               "lease_names": True, "gateway": True}
     a.config.mgmt_interface = "enp2s0"
     a.update_dhcp_names(Systemd(), request)
     assert len(started) == 2
+    a.config.manage_gateway = False  # a switch changing counts as a change
+    a.update_dhcp_names(Systemd(), request)
+    assert len(started) == 3 and json.loads(request.read_text())["gateway"] is False
+    a.config.offer_interface_setup = False
+    a.update_dhcp_names(Systemd(), request, add=["enp7s0"])
+    assert json.loads(request.read_text())["add"] == []
+
+
+def test_network_json_is_published_and_withdrawn(tmp_path):
+    import stat
+
+    paths, identities, configs = make_pair(tmp_path)
+    a = Daemon(paths["A"], identities["A"])
+    a.network_path = tmp_path / "public" / "network.json"
+    a.config.ptp_interface, a.config.mgmt_interface = "eth0.10", "eth0.20"
+    a.publish_network()
+    assert not a.network_path.exists()  # its folder comes from tmpfiles.d: none, no file
+    a.network_path.parent.mkdir()
+    a.publish_network()
+    assert json.loads(a.network_path.read_text()) == {
+        "version": 1, "ptp_interface": "eth0.10", "mgmt_interface": "eth0.20", "web_interfaces": "all",
+        "manages_lease_names": True, "manages_gateway": True, "offers_interface_setup": True}
+    assert stat.S_IMODE(a.network_path.stat().st_mode) == 0o644
+    a.config.manage_gateway = False
+    a.save()  # saving publishes the change
+    assert json.loads(a.network_path.read_text())["manages_gateway"] is False
+    a.withdraw_network()
+    assert not a.network_path.exists()
+
+
+def test_a_default_route_is_found_in_the_routing_table(tmp_path):
+    from virgil.daemon import default_route_interfaces
+
+    table = tmp_path / "route"
+    table.write_text(
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        "eth0.20\t00000000\t0114A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+        "eth0.10\t0014A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n")
+    assert default_route_interfaces(table) == {"eth0.20"}
+    assert default_route_interfaces(tmp_path / "missing") == set()
+
+
+def test_status_shows_the_network_switches(tmp_path, monkeypatch):
+    import virgil.daemon as daemon_module
+
+    paths, identities, configs = make_pair(tmp_path)
+    a = Daemon(paths["A"], identities["A"])
+    a.config.ptp_interface, a.config.mgmt_interface = "eth0.10", "eth0.20"
+    monkeypatch.setattr(daemon_module, "default_route_interfaces", lambda: {"eth0.10"})
+    a.config.manage_lease_names = False
+    status = a.status_data()
+    assert status["network"] == {"manage_lease_names": False, "manage_gateway": True, "offer_interface_setup": True,
+                                 "ptp_default_route": True}
+    assert status["dhcp_names"] == {}  # no names asked for
 
 
 def test_status_shows_the_dhcp_names(tmp_path):
@@ -872,48 +927,30 @@ def test_auto_trim_waits_for_an_unsettled_follower(tmp_path):
     assert a.config.trim_ppb == 300
 
 
-def test_netaudios_ui_follows_the_management_addresses(tmp_path, monkeypatch):
-    """Only management addresses and loopback; never the PTP interface's."""
-    import socket
-
-    import virgil.daemon as daemon_module
-
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    monkeypatch.setattr(daemon_module, "NETAUDIO_PROXY_PORT", port)
+def test_netaudios_ui_answers_where_the_web_ui_does(tmp_path):
+    """netaudio's UI is refused on an interface the web UI isn't served on, and otherwise asks for Virgil's
+    login."""
     paths, identities, configs = make_pair(tmp_path)
     a = Daemon(paths["A"], identities["A"])
 
-    def reachable(address):
-        with socket.socket() as s:
-            s.settimeout(1)
-            return s.connect_ex((address, port)) == 0
-
-    async def scenario():
-        async def page(request):
-            return web.Response(text="netaudio")
-
-        app = web.Application()
-        app.router.add_get("/", page)
-        runner = web.AppRunner(app, access_log=None)
+    async def scenario(allowed):
+        a.web_allowed = lambda address: allowed
+        runner = web.AppRunner(a.netaudio_web(), access_log=None)
         await runner.setup()
-        a.netaudio_ui = runner
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
         try:
-            a.addresses = ("127.0.0.2",)  # the management interface
-            await a.bind_netaudio_ui()
-            first = {addr: reachable(addr) for addr in ("127.0.0.1", "127.0.0.2", "127.0.0.3")}
-            a.addresses = ("127.0.0.3",)  # it moved
-            await a.bind_netaudio_ui()
-            second = {addr: reachable(addr) for addr in ("127.0.0.1", "127.0.0.2", "127.0.0.3")}
-            return first, second
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"http://127.0.0.1:{port}/") as reply:
+                    return reply.status, await reply.text()
         finally:
             await runner.cleanup()
 
-    first, second = asyncio.run(scenario())
-    assert first == {"127.0.0.1": True, "127.0.0.2": True, "127.0.0.3": False}
-    assert second == {"127.0.0.1": True, "127.0.0.2": False, "127.0.0.3": True}
-
+    refused, text = asyncio.run(scenario(False))
+    asked, page = asyncio.run(scenario(True))
+    assert refused == 403 and "isn't served on this interface" in text
+    assert asked == 401 and "Log in to Virgil first" in page
 
 def test_graphs_record_this_virgils_own_figures(tmp_path):
     from virgil.consoles import DanteDevice

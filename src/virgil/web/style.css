@@ -204,6 +204,8 @@ h3 { margin: 1.1rem 0 0.4rem; font-size: 1rem; }
 .facts { margin: 0; color: var(--muted); }
 .facts p { margin: 0.2rem 0; }
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0.6rem 0; }
+.settings-head { justify-content: space-between; margin-top: 0; }
+.settings-head h2 { margin: 0; }
 .hint { color: var(--muted); font-size: 0.9rem; margin: 0.4rem 0; }
 ul.plain { list-style: none; padding: 0; margin: 0.25rem 0; }
 ul.plain li { margin: 0.2rem 0; }

@@ -179,6 +179,12 @@ function collectWarnings() {
   } else if (status.netaudio && status.netaudio.running && status.netaudio.reachable === false) {
     warnings.push({ text: "netaudio is unreachable. Dante devices are not being monitored." });
   }
+  const network = status.network || {};
+  if (network.ptp_default_route) {
+    warnings.push({ text: `The PTP interface${ptp.interface ? ` (${ptp.interface})` : ""} has a default route.`, fault: true });
+  }
+  const off = NETWORK_SWITCHES.filter(([key]) => network[key] === false).map(([, , , name]) => name);
+  if (off.length) warnings.push({ text: `Network management is off in Settings: ${off.join(", ")}.` });
   for (const m of (status.group || {}).members || []) {
     if (m.heard_ago === null || m.heard_ago > QUIET_AFTER) warnings.push({ text: `${m.name} isn't being heard from`, fault: true });
     for (const w of m.ptp_warnings || []) warnings.push({ text: `${m.name}: ${w}`, fault: true });
@@ -320,10 +326,7 @@ function renderThisVirgil() {
   const actions = el("div", { class: "row" });
   const netaudio = status.netaudio;
   if (netaudio && netaudio.ui_port && !replaying) {
-    // netaudio's UI only listens on the management interface: link to that address.
-    const mgmt = status.addresses || [];
-    const host = mgmt.includes(location.hostname) || !mgmt.length ? location.hostname : mgmt[0];
-    actions.append(el("a", { class: "button", href: `https://${host}:${netaudio.ui_port}/`,
+    actions.append(el("a", { class: "button", href: `https://${location.hostname}:${netaudio.ui_port}/`,
       target: "_blank", rel: "noopener noreferrer",
       title: can ? "netaudio, on this Virgil" : "Log in first: netaudio can change the Dante devices' settings" },
       "Open netaudio"));
@@ -373,11 +376,76 @@ function renderThisVirgil() {
   parts.push(...ptpv1Section(can));
   // A replay leaves out what describes this Virgil now: its clock against this device's, and its interfaces.
   if (!replaying) parts.push(...timeSection(can));
-  parts.push(...softwareSection(can));
   // Two columns on a wide screen: running this Virgil on the left, setting it up on the right.
-  const setup = [...(replaying ? [] : interfacesSection(can)), ...certificateSection()];
+  const setup = replaying ? [] : interfacesSection(can);
   replace("this-virgil", el("div", { class: "this-columns" },
     el("div", { class: "this-column" }, parts), el("div", { class: "this-column" }, setup)));
+}
+
+// The Settings page: what's set once, away from what's watched and changed during a show. Not in a replay.
+const onSettings = () => location.hash === "#settings" && showControls && !replaying;
+
+function showPage() {
+  const settings = onSettings();
+  document.getElementById("main-page").hidden = settings;
+  document.getElementById("settings-page").hidden = !settings;
+  document.getElementById("settings-link").hidden = settings || !showControls || !!replaying;
+}
+
+function renderSettings() {
+  const can = session.logged_in;
+  const left = [...networkSection(can), ...(interfaces ? webInterfacesPart(can)
+    : [el("h3", {}, "Web UI"), el("p", { class: "hint" }, "Loading…")])];
+  const right = [...certificateSection(), ...softwareSection(can)];
+  const parts = [];
+  if (!can) {
+    parts.push(el("p", { class: "hint" }, session.password_set ? "Log in to make changes."
+      : "Changes are off until a password is set: sudo virgilctl password"));
+  }
+  parts.push(el("div", { class: "this-columns" },
+    el("div", { class: "this-column" }, left), el("div", { class: "this-column" }, right)));
+  replace("settings", ...parts);
+}
+
+// [setting, label, hover, name in the warning when it's off]
+const NETWORK_SWITCHES = [
+  ["manage_lease_names", "Name the DHCP leases", "Each chosen interface asks the DHCP server for a name: <hostname>-ptp and <hostname>-mgmt.",
+    "DHCP lease names"],
+  ["manage_gateway", "Keep the default route off the PTP interface", "Adds nogateway for the PTP interface to dhcpcd.conf, and removes a default route through it.",
+    "default route on the PTP interface"],
+  ["offer_interface_setup", "Offer to set up missing interfaces", "Offers to add a DHCP setup for a chosen interface that /etc/network/interfaces doesn't bring up.",
+    "interface setup"],
+];
+
+function networkSection(can) {
+  const network = status.network || {};
+  const parts = [el("h3", {}, "Network")];
+  for (const [key, label, tip] of NETWORK_SWITCHES) {
+    const box = el("input", { type: "checkbox", checked: network[key] !== false, disabled: !can,
+      onchange: () => saveNetworkSwitch(key, box) });
+    parts.push(el("div", {}, el("label", { class: "check", title: tip }, box, label)));
+  }
+  return parts;
+}
+
+async function saveNetworkSwitch(key, box) {
+  const body = { [key]: box.checked };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const reply = await fetch("/api/v1/network", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Virgil-Request": "1" }, body: JSON.stringify(body),
+    });
+    const data = await reply.json().catch(() => ({}));
+    if (reply.status === 409 && data.needs === "accept" && attempt === 0) {
+      if (!confirm(`${data.message} Turn it off?`)) { box.checked = true; return; }
+      body.accept = true;
+      continue;
+    }
+    if (!reply.ok) { box.checked = !box.checked; notice(data.error || "Couldn't change that", true); return; }
+    status.network = { ...(status.network || {}), ...data };
+    notice(box.checked ? "Turned on" : "Turned off");
+    return;
+  }
 }
 
 const ENFORCE = {
@@ -718,7 +786,6 @@ function interfacesSection(can) {
       event.target.checked ? "Will probe timestamp slots at the next setup" : "Won't probe timestamp slots") });
   parts.push(el("label", { class: "check", title: "During a setup from scratch, Virgil measures how many transmit timestamps the PTP "
     + "interface's NIC can hold." }, probing, "Probe timestamp slots at boot"));
-  parts.push(...webInterfacesPart(can));
   return parts;
 }
 
@@ -1278,6 +1345,7 @@ function steady(member) {
 
 function render() {
   if (!status || selecting()) return;
+  showPage();
   document.getElementById("name").textContent = status.name;
   document.title = `${status.name} · Virgil`;
   const role = document.getElementById("role");
@@ -1307,6 +1375,7 @@ function render() {
       notice(virgilNow() >= lastInvite.expires ? "The invite expired" : "The invite was used");
       lastInvite = null;
     }
+    if (onSettings() && changed("settings", [own, session, interfaces, unit])) renderSettings();
     if (changed("group", [group && group.id, members, status.other_virgils, session, lastInvite,
       group && group.invites])) renderGroup();
     const consoleSnapshot = [status.dante_devices, status.device_settings, ((group || {}).members || [])
@@ -1348,6 +1417,11 @@ async function loadSession() {
 }
 
 setUpUnits();
+window.addEventListener("hashchange", () => {
+  delete shown.settings;
+  render();
+  window.scrollTo(0, 0);
+});
 if (webReplayer) {
   webReplayer.start();
 } else {

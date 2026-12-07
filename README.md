@@ -34,7 +34,7 @@ Virgil does all of that for you. Install it on each Clock Box, put them in a gro
 | **Alerts**          | Lost locks, muted audio and late packets are all reported in Virgil's UI for quick reference.                                        |
 | **Data**            | The last 10 minutes of clock offsets, receive latency, late packets, and the link's round trip, jitter and loss are graphed in the web UI. |
 | **Logging**         | Records logs and performance data on both Clock Boxes at once, with optional notes. Built for soak testing.                          |
-| **Housekeeping**    | Real NIC names, custom DHCP lease names, missing interface setup, sync time from your device, your own TLS certificate, netaudio's UI behind Virgil's login, and a notice when a newer version is released. |
+| **Housekeeping**    | Real NIC names, custom DHCP lease names, missing interface setup (each of these can be turned off), sync time from your device, your own TLS certificate, netaudio's UI behind Virgil's login, and a notice when a newer version is released. |
 
 ![Graphs of clock offsets, receive latency, late packets and the link](docs/images/graphs.png)
 

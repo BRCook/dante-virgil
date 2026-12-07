@@ -630,3 +630,23 @@ def test_status_is_shared_between_visitors_but_fresh_when_logged_in(virgil, monk
 
     visitors, logged_in = run(virgil, scenario)
     assert visitors == 1 and logged_in == 3
+
+
+def test_turning_a_network_switch_off_asks_first(virgil):
+    async def scenario(daemon, session, base):
+        await _login(session, base)
+        url = f"{base}/api/v1/network"
+        async with session.post(url, json={"manage_gateway": False}, headers=HEADERS) as reply:
+            asked = reply.status, (await reply.json())["needs"]
+        unchanged = daemon.config.manage_gateway
+        async with session.post(url, json={"manage_gateway": False, "accept": True}, headers=HEADERS) as reply:
+            off = reply.status, (await reply.json())["manage_gateway"]
+        async with session.post(url, json={"manage_gateway": True}, headers=HEADERS) as reply:
+            on = reply.status  # turning one back on needs no question
+        async with session.post(url, json={"manage_gateway": "no"}, headers=HEADERS) as reply:
+            bad = reply.status
+        async with session.post(url, json={}, headers=HEADERS) as reply:
+            empty = reply.status
+        return asked, unchanged, off, on, daemon.config.manage_gateway, bad, empty
+
+    assert run(virgil, scenario) == ((409, "accept"), True, (200, False), 200, True, 400, 400)

@@ -41,7 +41,6 @@ LOGIN_QUEUE = 8
 PTP_WEB_WARNING = ("Serving the web UI on the PTP interface puts Virgil's login page on the Dante network. "
                    "That's an idiotic idea. Do it anyway?")
 
-
 def _error(message: str, status: int) -> web.Response:
     return web.json_response({"error": message}, status=status)
 
@@ -278,7 +277,7 @@ class WebApi:
             # Someone has to agree to this first; the page asks, then sends it again.
             return web.json_response({"needs": choice.needs, "message": choice.message}, status=409)
         known = configured()
-        missing = [] if known is None else sorted({choice.name, mgmt} - known)
+        missing = [] if known is None or not config.offer_interface_setup else sorted({choice.name, mgmt} - known)
         add_stanzas = body.get("add_stanzas")
         if missing and add_stanzas is None:
             names = " and ".join(missing)
@@ -300,6 +299,26 @@ class WebApi:
         message = "Saved. Virgil is restarting to use them."
         return web.json_response({"message": f"{choice.note} {message}" if choice.note else message,
                                   "restarting": True})
+
+    # Network management
+
+    async def set_network(self, request: web.Request, body: dict) -> web.Response:
+        """Turn network switches on or off. Turning one off needs accept, after the page has asked."""
+        config, switches = self.daemon.config, config_file.NETWORK_SWITCHES
+        changes = {key: body[key] for key in switches if key in body}
+        if not changes:
+            return _error(f"needs one of {', '.join(switches)}", 400)
+        if not all(isinstance(value, bool) for value in changes.values()):
+            return _error("each switch must be true or false", 400)
+        turning_off = [key for key, value in changes.items() if not value and getattr(config, key)]
+        if turning_off and body.get("accept") is not True:
+            return web.json_response({"needs": "accept",
+                                      "message": " ".join(switches[key] for key in turning_off)}, status=409)
+        for key, value in changes.items():
+            setattr(config, key, value)
+        self.daemon.save()
+        self.daemon.update_dhcp_names()
+        return web.json_response(self.daemon.network_status())
 
     # PTPv1
 
@@ -508,6 +527,7 @@ class WebApi:
             ("/api/v1/probe-timestamps", self.set_probe_timestamps),
             ("/api/v1/check-updates", self.set_check_updates),
             ("/api/v1/web-interfaces", self.set_web_interfaces),
+            ("/api/v1/network", self.set_network),
             ("/api/v1/recording/start", self.start_recording),
             ("/api/v1/recording/stop", self.stop_recording),
             ("/api/v1/recording/note", self.recording_note),

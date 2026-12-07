@@ -40,6 +40,19 @@ PTPV1_MODES = ("fallback", "always", "off", "only")
 INTERFACE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}\Z")
 
 
+# The network switches (see Config.manage_lease_names), each with what turning it off means: asked before
+# turning one off (see WebApi.set_network and virgilctl).
+NETWORK_SWITCHES = {
+    "manage_lease_names": "Virgil will remove the DHCP lease names it set. Each interface asks for its usual name "
+                          "from the next time it comes up.",
+    "manage_gateway": "Virgil will remove its nogateway block from dhcpcd.conf, and stop removing default routes "
+                      "through the PTP interface. A default route there can send this Virgil's other traffic onto "
+                      "the Dante network.",
+    "offer_interface_setup": "Virgil will stop offering to set up interfaces that /etc/network/interfaces doesn't "
+                             "bring up. The setups it already added stay.",
+}
+
+
 def web_interfaces(value: Any) -> str | list[str]:
     """The web_interfaces setting, checked: "all", or a list of interface names."""
     if value == "all":
@@ -117,6 +130,13 @@ class Config:
     # Where the web UI answers: "all" (every interface but the PTP one), or a list of interfaces. The management
     # interface and loopback always answer; the PTP interface only when listed (see Daemon.web_allowed).
     web_interfaces: str | list[str] = "all"
+    # Network management (see virgil-root's dhcpnames). Each can be turned off; Virgil then removes the lines it
+    # wrote for it. Name each chosen interface's DHCP lease (<hostname>-ptp, <hostname>-mgmt):
+    manage_lease_names: bool = True
+    # Keep the default route off the PTP interface: nogateway in dhcpcd.conf, and remove a live one.
+    manage_gateway: bool = True
+    # Offer to add a DHCP stanza for a chosen interface that /etc/network/interfaces doesn't set up.
+    offer_interface_setup: bool = True
     # phc2sys's servo on a follower: how firmly the PHC follows the system clock (see the design document's
     # "Follower"). Gentler values make the PHC's rate steadier, at the cost of a larger offset from the system clock.
     phc2sys_kp: float = 0.03
@@ -214,6 +234,9 @@ def from_dict(data: dict[str, Any]) -> Config:
         probe_timestamps=_expect(data, "probe_timestamps", bool, optional=True) is not False,
         check_updates=_expect(data, "check_updates", bool, optional=True) is not False,
         web_interfaces=web_interfaces(data.get("web_interfaces", "all")),
+        manage_lease_names=_expect(data, "manage_lease_names", bool, optional=True) is not False,
+        manage_gateway=_expect(data, "manage_gateway", bool, optional=True) is not False,
+        offer_interface_setup=_expect(data, "offer_interface_setup", bool, optional=True) is not False,
         web_password=_expect(data, "web_password", str, optional=True),
         auto_trim_changed=_time(data, "auto_trim_changed"),
         phc2sys_kp=_servo(data, "phc2sys_kp", 0.03),
@@ -246,6 +269,9 @@ def to_dict(config: Config) -> dict[str, Any]:
     data["probe_timestamps"] = config.probe_timestamps
     data["check_updates"] = config.check_updates
     data["web_interfaces"] = config.web_interfaces
+    data["manage_lease_names"] = config.manage_lease_names
+    data["manage_gateway"] = config.manage_gateway
+    data["offer_interface_setup"] = config.offer_interface_setup
     data["phc2sys_kp"] = config.phc2sys_kp
     data["phc2sys_ki"] = config.phc2sys_ki
     data["chrony_filter"] = config.chrony_filter

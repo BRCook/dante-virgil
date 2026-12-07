@@ -17,7 +17,7 @@ from pathlib import Path
 
 from virgil import __version__, features, shared
 from virgil import config as config_file
-from virgil.config import ConfigError
+from virgil.config import NETWORK_SWITCHES, ConfigError
 from virgil.files import UnsafeFileError
 from virgil import group as groups
 from virgil import joining, tls
@@ -250,6 +250,13 @@ def cmd_config_set(args: argparse.Namespace) -> int:
                 and not confirm(PTP_WEB_WARNING, False, args.yes):
             raise CliError("not changed")
         config.web_interfaces = setting
+    elif key in NETWORK_SWITCHES:
+        if value.lower() not in ("true", "false"):
+            raise CliError(f"{key} must be true or false")
+        if value.lower() == "false" and getattr(config, key) \
+                and not confirm(f"{NETWORK_SWITCHES[key]} Turn it off?", False, args.yes):
+            raise CliError("not changed")
+        setattr(config, key, value.lower() == "true")
     elif key in ("observe_only", "auto_trim", "ntp_hwtimestamp", "probe_timestamps", "check_updates"):
         if value.lower() not in ("true", "false"):
             raise CliError(f"{key} must be true or false")
@@ -270,6 +277,8 @@ def _offer_stanza(interface: str, config, assume_yes: bool) -> None:
     """If ifupdown won't bring the interface up, offer to set it up to, through virgil-root."""
     from virgil.setup import configured
 
+    if not config.offer_interface_setup:
+        return
     known = configured()
     if known is None or interface in known:
         return
@@ -278,7 +287,8 @@ def _offer_stanza(interface: str, config, assume_yes: bool) -> None:
         return
     from virgil.files import atomic_write
 
-    request = {"ptp_interface": config.ptp_interface, "mgmt_interface": config.mgmt_interface, "add": [interface]}
+    request = {"ptp_interface": config.ptp_interface, "mgmt_interface": config.mgmt_interface, "add": [interface],
+               "lease_names": config.manage_lease_names, "gateway": config.manage_gateway}
     try:
         atomic_write(Path("/run/dante-virgil/dhcp-names.json"), json.dumps(request).encode(), mode=0o640)
         Systemd().start("dante-virgil-dhcpnames.service")
@@ -822,6 +832,24 @@ def _update_lines(status: dict) -> list[str]:
     return lines
 
 
+NETWORK_SWITCH_NAMES = {"manage_lease_names": "DHCP lease names",
+                        "manage_gateway": "default route on the PTP interface",
+                        "offer_interface_setup": "interface setup"}
+
+
+def _network_lines(network: dict | None, ptp: str | None) -> list[str]:
+    """Network management that's off, and a default route on the PTP interface."""
+    if not network:
+        return []
+    lines = []
+    off = [label for key, label in NETWORK_SWITCH_NAMES.items() if network.get(key) is False]
+    if off:
+        lines.append(f"Network management off: {', '.join(off)}")
+    if network.get("ptp_default_route"):
+        lines.append(f"WARNING: the PTP interface{f' ({ptp})' if ptp else ''} has a default route")
+    return lines
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     status = fetch_status(args.tls_dir)
     if not args.json:
@@ -880,6 +908,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     for device in status.get("dante_devices") or []:
         for warning in device.get("warnings") or []:
             print(f"  WARNING: {warning}")
+    for line in _network_lines(status.get("network"), ptp.get("interface")):
+        print(f"  {line}")
     group = status.get("group")
     if group is None:
         print("Not in a group")
@@ -1177,7 +1207,8 @@ def build_parser() -> argparse.ArgumentParser:
     config_set = config_commands.add_parser("set", help="change a setting")
     config_set.add_argument("key", choices=["name", "ptp_interface", "mgmt_interface", "trim_ppb", "observe_only",
                                             "auto_trim", "ntp_hwtimestamp", "ptpv1", "probe_timestamps", "check_updates",
-                                            "phc2sys_kp", "phc2sys_ki", "chrony_filter", "web_interfaces"])
+                                            "phc2sys_kp", "phc2sys_ki", "chrony_filter", "web_interfaces",
+                                            *NETWORK_SWITCHES])
     config_set.add_argument("value")
     config_set.add_argument("--yes", action="store_true", help="accept warnings and NIC profiles without asking")
     config_set.set_defaults(func=cmd_config_set)

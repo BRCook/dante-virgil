@@ -278,6 +278,36 @@ def test_dhcpnames_also_handles_the_default_route(tmp_path):
     assert ["ip", "-4", "route", "del", "default", "dev", "enp1s0"] in ran
 
 
+def test_dhcpnames_with_the_switches_off_removes_virgils_lines(tmp_path):
+    import subprocess as sp
+
+    from tests.test_dhcpnames import BOX, DHCPCD
+    from virgil.rootctl import dhcpnames
+
+    (tmp_path / "interfaces").write_text(BOX)
+    (tmp_path / "dhcpcd.conf").write_text(DHCPCD)
+    request = tmp_path / "dhcp-names.json"
+    ran = []
+
+    def run(args, **kwargs):
+        ran.append(args)
+        routes = [{"dst": "default", "dev": "enp1s0"}, {"dst": "default", "dev": "enp5s0"}]
+        return sp.CompletedProcess(args, 0, json.dumps(routes), "")
+
+    request.write_text(json.dumps({"ptp_interface": "enp1s0", "mgmt_interface": "enp5s0"}))
+    assert dhcpnames(request, tmp_path / "interfaces", "box", tmp_path / "dhcpcd.conf", run) == 0
+    assert "hostname box-ptp" in (tmp_path / "interfaces").read_text()
+    ran.clear()
+    request.write_text(json.dumps({"ptp_interface": "enp1s0", "mgmt_interface": "enp5s0",
+                                   "lease_names": False, "gateway": False}))
+    assert dhcpnames(request, tmp_path / "interfaces", "box", tmp_path / "dhcpcd.conf", run) == 0
+    assert (tmp_path / "interfaces").read_text() == BOX
+    assert (tmp_path / "dhcpcd.conf").read_text() == DHCPCD
+    assert ran == []  # no default route removed
+    request.write_text(json.dumps({"ptp_interface": "enp1s0", "mgmt_interface": "enp5s0", "gateway": "no"}))
+    assert dhcpnames(request, tmp_path / "interfaces", "box", tmp_path / "dhcpcd.conf", run) == 1
+
+
 def test_the_only_default_route_is_left_alone(tmp_path):
     import subprocess as sp
 

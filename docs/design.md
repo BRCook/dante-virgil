@@ -83,6 +83,7 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | `/etc/dante-virgil/virgil.toml` | This Virgil's configuration \[see [Configuration](#configuration)\]. |
 | `/etc/dante-virgil/tls/` | This Virgil's identity certificate and key \[see [TLS](#tls)\], plus `web/` for an imported web certificate. |
 | `/run/dante-virgil/` | Requests for `virgil-root`, the timing services' current state, and the control socket `virgilctl` uses to reach `virgild`. |
+| `/run/dante-virgil-public/` | `network.json`, Virgil's network choices for other programs \[see [For Other Programs](#for-other-programs)\]. |
 | `/run/dante-virgil-generated/` | The configs `virgil-root prepare` generates, and `chrony.keys` \[see [Authenticated NTP](#authenticated-ntp)\]. |
 | `/var/lib/dante-virgil/` | `events.jsonl` (the history of alerts and the group's events, which survives reboots), `recordings/` (logging sessions), `timestamping.json` (NICs caught losing transmit timestamps; see [Transmit Timestamp Slots](#transmit-timestamp-slots)) and `contacts.json` (where each member last answered; see [Finding Each Other](#finding-each-other)). |
 | `/var/lib/dante-virgil-netaudio/` | netaudio's history and caches. |
@@ -98,11 +99,11 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | 443 | The web UI and its API. |
 | 8740 | The same web UI and API, but always with the identity certificate. `virgilctl`, invites and joining use this port, since they check the identity certificate. |
 | 8741 | The group API, which only accepts connections from other members \[see [TLS](#tls)\]. |
-| 8742 | netaudio's web UI, passed through behind Virgil's login (only on the management interface). |
+| 8742 | netaudio's web UI, passed through behind Virgil's login (on the same interfaces as the web UI). |
 | 4780 | netaudio's API (on loopback only). |
 | 319, 320 | PTP. ptp4l and Virgil's PTPv1 grandmaster share these. |
 
-The web UI (ports 80, 443 and 8740) answers on every interface except the PTP one by default. It can be limited to a list of interfaces instead, with `web_interfaces` or under **Interfaces** in the web UI. The management interface and loopback always answer. The PTP interface only answers if it's in the list, which is **not** recommended, since that puts the login page on the Dante network. A request arriving on any other interface is refused.
+The web UI (ports 80, 443 and 8740) answers on every interface except the PTP one by default. It can be limited to a list of interfaces instead, with `web_interfaces` or under **Web UI** on the Settings page. The management interface and loopback always answer. The PTP interface only answers if it's in the list, which is **not** recommended, since that puts the login page on the Dante network. A request arriving on any other interface is refused.
 
 ## Timing
 
@@ -552,9 +553,11 @@ Once every member supports it \[see [What the Group Supports](#what-the-group-su
 
 Logging in gives a session cookie that lasts 12 hours. The cookie is marked `Secure`, `HttpOnly` and `SameSite=Strict`. After five wrong passwords in a minute from one address, further attempts from that address are refused (even with the right password) until the minute is up. Every change also needs an `X-Virgil-Request` header, so no other page can make changes on a logged-in user's behalf. Changing the password logs everyone out.
 
+The web UI has two pages. The main page holds what you watch and change during a show. Settings holds what you set once: network management, where the web UI answers, the web certificate, and software updates.
+
 The page is plain HTML, CSS and JavaScript. A strict content security policy only lets it load its own files. It builds every part of the page with `textContent` rather than HTML strings for added security.
 
-Plain `http://` on port 80 redirects to HTTPS on port 443. netaudio's own web UI is passed through on port 8742, behind Virgil's login. Since the login cookie alone lets a request through there, requests made by any other origin's page are refused, going by what the browser says of where each came from (`Sec-Fetch-Site`, and `Origin`); another page can only open netaudio's, as the link on Virgil's page does. 
+Plain `http://` on port 80 redirects to HTTPS on port 443. netaudio's own web UI is passed through on port 8742, behind Virgil's login. Since the login cookie alone lets a request through there, requests made by any other origin's page are refused, going by what the browser says of where each came from (`Sec-Fetch-Site`, and `Origin`); another page can only open netaudio's, as the link on Virgil's page does. It answers on the same interfaces as Virgil's web UI. 
 
 ### Web Certificate
 
@@ -659,6 +662,36 @@ Virgil is designed for Debian's default network setup, ifupdown with dhcpcd. At 
 
 The uninstaller removes Virgil's `hostname` lines and its `dhcpcd.conf` block. It leaves any stanzas Virgil added, since removing them could make a Clock Box unreachable.
 
+### Turning Network Management Off
+
+Each of the three can be turned off on its own, on the Settings page or with `virgilctl config set`. Both ask before turning one off.
+
+| Setting | When off |
+|---|---|
+| `manage_lease_names` | Virgil removes its `hostname` lines. Each interface asks for its usual name from the next time it comes up. |
+| `manage_gateway` | Virgil removes its `dhcpcd.conf` block, and leaves default routes through the PTP interface in place. |
+| `offer_interface_setup` | Virgil stops offering to add stanzas. The stanzas it already added stay. |
+
+While any of them is off, the web UI and `virgilctl status` say so. Whatever the settings, both warn when the PTP interface has a default route.
+
+### For Other Programs
+
+Virgil publishes its network choices in `/run/dante-virgil-public/network.json`, readable by every program on the box. Another program that manages the network can read it and leave Virgil's interfaces, lease names and gateway to Virgil.
+
+```json
+{
+  "version": 1,
+  "ptp_interface": "eth0.10",
+  "mgmt_interface": "eth0.20",
+  "web_interfaces": "all",
+  "manages_lease_names": true,
+  "manages_gateway": true,
+  "offers_interface_setup": true
+}
+```
+
+`virgild` rewrites the file whenever one of these changes, and removes it when it stops (other than to restart). After a crash or a power cut an old copy can remain: trust the file only while `dante-virgil.service` is active. A new `version` means a change that older readers can't handle; new keys alone don't change it.
+
 ### Switches and PTP
 
 Your network must prevent PTP from crossing the wireless bridge, but everything else should go through. That means blocking `224.0.1.129` (and `224.0.0.107`, if anything uses PTP's peer-delay mechanism).
@@ -682,6 +715,7 @@ Each Virgil has one configuration file, `/etc/dante-virgil/virgil.toml`. The web
 | `probe_timestamps` | true | Whether to probe the PTP interface's transmit timestamp slots during a setup from scratch \[see [Transmit Timestamp Slots](#transmit-timestamp-slots)\]. |
 | `check_updates` | true | Whether to ask GitHub once a day for a newer Virgil, and say so \[see [Checking for Updates](#checking-for-updates)\]. Nothing is installed. |
 | `web_interfaces` | "all" | Where the web UI answers: `"all"` (every interface except the PTP one), or a list of interfaces \[see [Ports](#ports)\]. |
+| `manage_lease_names`, `manage_gateway`, `offer_interface_setup` | true | Network management \[see [Turning Network Management Off](#turning-network-management-off)\]. |
 | `phc2sys_kp`, `phc2sys_ki` | 0.03, 0.0005 | phc2sys's servo on a follower \[see [Follower](#follower)\]. Gentler values make the PHC's rate steadier, at the cost of a larger offset from the system clock. |
 | `chrony_filter` | 8 | How many measurements chrony on a follower merges into each sample, by their median, from 1 (none) to 16 \[see [Follower](#follower)\]. |
 | `observe_only` | false | Only take part in the election as an observer; roles are then set by hand with `virgilctl role`. Meant for testing. |
@@ -704,7 +738,8 @@ The web UI's API is on ports 443 and 8740. Reading is open to anyone who can rea
 | `GET /api/v1/membership?id=<Virgil ID>` | Whether a Virgil is a member of this Virgil's group, or was removed from it. |
 | `GET /api/v1/session`, `POST /api/v1/login`, `POST /api/v1/logout` | Logging in and out. |
 | `POST /api/v1/lead`, `/stop`, `/start` | Becoming leader, and stopping and starting the timing services. |
-| `POST /api/v1/trim`, `/auto-trim`, `/ptpv1`, `/probe-timestamps`, `/check-updates` | Settings. |
+| `POST /api/v1/trim`, `/auto-trim`, `/ptpv1`, `/probe-timestamps`, `/check-updates`, `/web-interfaces` | Settings. |
+| `POST /api/v1/network` | The network switches. Turning one off needs `"accept": true`; without it, the reply is a 409 saying what turning it off means. |
 | `POST /api/v1/device` | A Dante device's enforce settings. With `virgil` set to another member's ID, the change is passed to that member. |
 | `GET`, `POST /api/v1/interfaces` | Listing and choosing interfaces. |
 | `POST /api/v1/group/create`, `/invite`, `/join` | Creating a group, inviting a Virgil into it, and joining one. |

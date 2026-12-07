@@ -41,7 +41,7 @@ rm -f "$UNIT_DIR"/dante-virgil.service "$UNIT_DIR"/dante-virgil-*.service "$TMPF
     "$POLKIT_DIR/50-dante-virgil.rules" /usr/local/bin/virgilctl
 # Not /var/lib/dante-virgil: that holds the saved logs and the event history, which only --purge removes. (This
 # used to delete it every time, though the note above only ever promised to remove the config when purging.)
-rm -rf "$PREFIX" /run/dante-virgil /run/dante-virgil-generated
+rm -rf "$PREFIX" /run/dante-virgil /run/dante-virgil-generated /run/dante-virgil-public
 systemctl daemon-reload
 
 if [[ -e /etc/network/interfaces ]] && grep -q '# Set by Virgil' /etc/network/interfaces; then

@@ -297,6 +297,9 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
               hostname: str | None = None, dhcpcd_conf: Path | None = None, run=None) -> int:
     """Name each chosen interface's DHCP lease, and keep the PTP interface from becoming the default route.
 
+    The request's lease_names and gateway (both true when left out) turn each off: Virgil's lines for it are then
+    removed. Stanzas Virgil added stay.
+
     The real paths and command runner are looked up when called, not when
     defined, letting tests redirect them all in one place.
     """
@@ -336,8 +339,15 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
             print(f"virgil-root: {key} isn't a valid interface name", file=sys.stderr)
             return 1
         wanted[key] = value
+    switches = {}
+    for key in ("lease_names", "gateway"):
+        value = data.get(key, True)
+        if not isinstance(value, bool):
+            print(f"virgil-root: {key} must be true or false", file=sys.stderr)
+            return 1
+        switches[key] = value
     names = names_module.wanted_names(hostname or socket.gethostname(), wanted["ptp_interface"],
-                                      wanted["mgmt_interface"])
+                                      wanted["mgmt_interface"]) if switches["lease_names"] else {}
     old = interfaces_file.read_text()
     new = old
     configured = names_module.configured_interfaces(names_module.interfaces_texts(interfaces_file) or [old])
@@ -356,12 +366,14 @@ def dhcpnames(request_path: Path | None = None, interfaces_file: Path | None = N
         print("Updated the interfaces file; the names apply the next time each interface comes up")
 
     old_conf = dhcpcd_conf.read_text() if dhcpcd_conf.exists() else ""
-    new_conf = names_module.apply_dhcpcd(old_conf, wanted["ptp_interface"], wanted["mgmt_interface"])
+    new_conf = names_module.apply_dhcpcd(old_conf, wanted["ptp_interface"] if switches["gateway"] else None,
+                                         wanted["mgmt_interface"])
     if new_conf != old_conf:
         _backup_once(dhcpcd_conf)
         atomic_write(dhcpcd_conf, new_conf.encode())
-        print("Updated dhcpcd.conf: the PTP interface won't be given a default route from now on")
-    if wanted["ptp_interface"] and wanted["ptp_interface"] != wanted["mgmt_interface"]:
+        print("Updated dhcpcd.conf: the PTP interface won't be given a default route from now on" if switches["gateway"]
+              else "Updated dhcpcd.conf: removed Virgil's block for the PTP interface's default route")
+    if switches["gateway"] and wanted["ptp_interface"] and wanted["ptp_interface"] != wanted["mgmt_interface"]:
         drop_ptp_default_route(wanted["ptp_interface"], run)
     for interface in added:
         # Bring it up now. A down interface carries nothing yet: there's nothing to interrupt.

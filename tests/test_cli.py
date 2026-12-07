@@ -515,6 +515,26 @@ def test_config_set_offers_a_missing_stanza(config_path, monkeypatch, capsys, tm
     assert written[-1]["add"] == ["enp1s0"] and started == ["dante-virgil-dhcpnames.service"]
 
 
+def test_config_set_turns_a_network_switch_off_after_asking(config_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "confirm", lambda question, default, assume_yes: assume_yes)
+    assert _set(config_path, "manage_gateway", "false") == 1  # not confirmed
+    assert config_file.load(config_path).manage_gateway is True
+    assert _set(config_path, "manage_gateway", "false", "--yes") == 0
+    assert config_file.load(config_path).manage_gateway is False
+    assert _set(config_path, "manage_gateway", "true") == 0  # turning it back on asks nothing
+    assert config_file.load(config_path).manage_gateway is True
+
+
+def test_status_shows_network_management_thats_off(monkeypatch, capsys):
+    status = {**STATUS, "network": {"manage_lease_names": False, "manage_gateway": True, "offer_interface_setup": False,
+                                    "ptp_default_route": True}}
+    monkeypatch.setattr(cli, "fetch_status", lambda tls_dir: status)
+    assert cli.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "Network management off: DHCP lease names, interface setup" in out
+    assert "WARNING: the PTP interface" in out and "has a default route" in out
+
+
 def test_status_notes_a_recovery_quietly(monkeypatch, capsys):
     recovering = {**ALERT, "device": "WingRack", "summary": "Recovering; waiting for five seconds"}
     status = {**STATUS, "alerts": {"supported": True, "open": [], "recovering": [recovering], "recent": []}}
