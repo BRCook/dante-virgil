@@ -208,6 +208,8 @@ class Daemon:
     ptp_watcher: ptpwatch.PtpWatcher | None = field(default=None, init=False)
     ptp_addresses: tuple[str, ...] = field(default=(), init=False)
     ptp_watch_started: float = field(default=0.0, init=False)
+    # When the timing services were last started again after being stopped (monotonic), for the quiet-PTP warning.
+    timing_started_at: float = field(default=0.0, init=False)
     consoles: Consoles | None = field(default=None, init=False)
     # When the management interface's only addresses became link-local ones.
     link_local_since: float | None = field(default=None, init=False)
@@ -1824,12 +1826,15 @@ class Daemon:
             # Lasting, not just when it's chosen. Heartbeats carry it to every page in the group.
             warnings.append(f"{interface} only supports software timestamping, which is not stable enough for "
                             "production use")
-        if interface and self.ptp_watcher is not None and self._ptp_link_up():
+        # With the timing services stopped, ptp4l isn't serving: silence and a missing address are expected.
+        stopped = self.election.state is State.STOPPED
+        if interface and self.ptp_watcher is not None and not stopped and self._ptp_link_up():
             if not self.ptp_addresses:
                 warnings.append(f"{interface} has no IP address: ptp4l can't send PTP to the Dante devices. "
                                 "Check DHCP on the Dante network.")
             else:
-                quiet = now - (self.ptp.last_heard if self.ptp.last_heard is not None else self.ptp_watch_started)
+                heard = self.ptp.last_heard if self.ptp.last_heard is not None else self.ptp_watch_started
+                quiet = now - max(heard, self.timing_started_at)
                 if quiet >= PTP_QUIET_AFTER:
                     warnings.append(f"No PTP has been heard on {interface} for {quiet:.0f} s")
         if self.slots_lost:
@@ -2163,6 +2168,8 @@ class Daemon:
     def _log_change(self, change: Change | None) -> None:
         if change is None:
             return
+        if change.old_state is State.STOPPED and change.new_state is not State.STOPPED:
+            self.timing_started_at = time.monotonic()
         prefix = "Would change" if self.observing else "Changing"
         log.info("%s from %s to %s", prefix, self._describe(change.old_state, change.old_leader),
                  self._describe(change.new_state, change.new_leader))

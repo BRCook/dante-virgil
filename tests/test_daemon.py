@@ -930,6 +930,24 @@ def test_no_ptp_heard(tmp_path, monkeypatch):
     assert a.ptp_warnings(now=1075.0) == []
 
 
+def test_no_ptp_warning_while_the_timing_services_are_stopped(tmp_path, monkeypatch):
+    from virgil.election import Change
+
+    a = _watching(tmp_path / "1", monkeypatch)
+    a.election.state = State.STOPPED
+    assert a.ptp_warnings(now=5000.0) == []
+    a = _watching(tmp_path / "2", monkeypatch, addresses=())
+    a.election.state = State.STOPPED
+    assert a.ptp_warnings(now=5000.0) == []  # no address: nothing to serve with, and nothing being served
+    # Started again: the quiet is counted from the start, not from the PTP last heard before stopping.
+    a = _watching(tmp_path / "3", monkeypatch)
+    monkeypatch.setattr(time, "monotonic", lambda: 4990.0)
+    a._log_change(Change(State.STOPPED, State.LISTEN, None, None))
+    assert a.ptp_warnings(now=5000.0) == []
+    (warning,) = a.ptp_warnings(now=5050.0)
+    assert warning == "No PTP has been heard on enp1s0 for 60 s"
+
+
 def test_ptp4l_without_an_address(tmp_path, monkeypatch):
     a = _watching(tmp_path, monkeypatch, addresses=())
     (warning,) = a.ptp_warnings(now=1001.0)
