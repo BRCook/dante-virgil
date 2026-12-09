@@ -1,0 +1,3 @@
+# The brcook-netaudio release Virgil's releases are built with: the offline bundle includes its .deb
+# (see .github/workflows/release.yml). Update it when netaudio has a new release.
+3.0.0
