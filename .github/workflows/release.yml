@@ -53,6 +53,28 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv
       # Actions are pinned to a commit, not a tag: a tag can be moved to different code, a commit can't. (v7.0.1)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # The offline bundle includes brcook-netaudio's package, at the version in packaging/netaudio-version, checked
+      # against its release's SHA256SUMS.
+      - name: Fetch brcook-netaudio's package
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(grep -v '^#' packaging/netaudio-version | tr -d '[:space:]')
+          deb=$(python3 - "$version" "$ARCH" << 'FETCH'
+          import hashlib, sys, urllib.request
+          version, arch = sys.argv[1:]
+          base = f"https://github.com/BRCook/netaudio/releases/download/v{version}/"
+          name = f"brcook-netaudio_{version}_{arch}.deb"
+          sums = urllib.request.urlopen(base + "SHA256SUMS", timeout=60).read().decode()
+          wanted = [line.split()[0] for line in sums.splitlines() if line.split()[-1].lstrip("*") == name]
+          data = urllib.request.urlopen(base + name, timeout=300).read()
+          if not wanted or hashlib.sha256(data).hexdigest() != wanted[0]:
+              sys.exit(f"{name} isn't in netaudio's SHA256SUMS, or doesn't match it")
+          open(f"/tmp/{name}", "wb").write(data)
+          print(f"/tmp/{name}")
+          FETCH
+          )
+          echo "NETAUDIO_DEB=$deb" >> "$GITHUB_ENV"
       - name: Build the package and the offline bundle
         env:
           BARE_STATUS: /tmp/bare-status

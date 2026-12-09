@@ -3,5 +3,5 @@
 dante-virgil: dir-or-file-in-opt [opt/*]
 # Deliberate: installing or upgrading restarts virgild alone.
 dante-virgil: maintainer-script-calls-systemctl *
-# virgilctl --help, and netaudio --help, say how to use them.
+# virgilctl --help says how to use it.
 dante-virgil: no-manual-page [usr/bin/*]

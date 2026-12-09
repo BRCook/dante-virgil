@@ -23,7 +23,9 @@ for deb in debs/*.deb; do
     arch=$(dpkg-deb -f "$deb" Architecture)
     query=$package
     [[ $arch == all ]] || query="$package:$arch"
-    if dpkg-query -W -f='${Status}' "$query" 2>/dev/null | grep -q "install ok installed"; then
+    # brcook-netaudio always: an older one installed is upgraded to the bundle's.
+    if [[ $package != brcook-netaudio ]] && \
+            dpkg-query -W -f='${Status}' "$query" 2>/dev/null | grep -q "install ok installed"; then
         continue
     fi
     needed+=("./$deb")

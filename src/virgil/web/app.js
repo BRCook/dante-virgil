@@ -194,13 +194,18 @@ function collectWarnings() {
   const auto = status.auto_trim || {};
   if (auto.paused) warnings.push({ text: `Auto-trim paused: ${auto.paused}. It resumes within 10 minutes.` });
   const na = status.netaudio;
-  if (na && na.interface && ptp.interface && na.interface !== ptp.interface) {
-    warnings.push({ text: `netaudio is running on ${na.interface} because ${ptp.interface} does not have an address. Until ${ptp.interface} has an address, netaudio cannot see Dante devices.` });
+  const dante = na && na.dante_interface;
+  if (dante && ptp.interface && dante.name !== ptp.interface) {
+    warnings.push({ text: dante.fixed
+      ? `netaudio watches ${dante.name}, set by its --interface option. Dante devices on ${ptp.interface} are not being monitored.`
+      : `netaudio watches ${dante.name || "every interface"}, not ${ptp.interface}. Virgil has asked it to switch.` });
+  } else if (dante && dante.state === "waiting_for_address") {
+    warnings.push({ text: `netaudio is waiting for ${dante.name} to get an IP address. Until then, Dante devices are not being monitored.` });
   }
-  if (status.netaudio && status.netaudio.running && status.netaudio.api_refused) {
-    warnings.push({ text: "This netaudio doesn't offer the API Virgil uses (version 1). Dante devices are not being monitored." });
-  } else if (status.netaudio && status.netaudio.running && status.netaudio.reachable === false) {
-    warnings.push({ text: "netaudio is unreachable. Dante devices are not being monitored." });
+  if (na && na.api_refused) {
+    warnings.push({ text: "This netaudio doesn't offer the API Virgil uses (version 2). Dante devices are not being monitored." });
+  } else if (na && na.reachable === false) {
+    warnings.push({ text: "netaudio is unreachable (brcook-netaudio.service). Dante devices are not being monitored." });
   }
   const network = onSettings() ? status.network || {} : {};  // shown on the Settings page only
   if (network.ptp_default_route) {

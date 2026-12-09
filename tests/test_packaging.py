@@ -27,10 +27,10 @@ def test_the_three_files_agree():
 def test_a_missed_export_is_caught(tmp_path):
     root = copy(tmp_path)
     text = (root / "requirements.txt").read_text()
-    version = check.re.search(r"/netaudio-([0-9.]+)-py3", text).group(1)
-    (root / "requirements.txt").write_text(text.replace(f"netaudio-{version}-", "netaudio-0.0.1-"))
+    version = check.re.search(r"^aiohttp==([0-9.]+)", text, check.re.MULTILINE).group(1)
+    (root / "requirements.txt").write_text(text.replace(f"aiohttp=={version}", "aiohttp==0.0.1"))
     found = check.problems(root)
-    assert len(found) == 1 and "uv export" in found[0] and "('netaudio', '0.0.1')" in found[0]
+    assert len(found) == 1 and "uv export" in found[0] and "('aiohttp', '0.0.1')" in found[0]
 
 
 def test_virgil_itself_in_requirements_is_caught(tmp_path):
@@ -101,7 +101,8 @@ def test_the_package_needs_what_install_sh_installs():
     listed = re.search(r"^PACKAGES=\(([^)]*)\)", (repo / "install.sh").read_text(), re.MULTILINE).group(1).split()
     depends = re.search(r"^Depends: (.*)$", (PACKAGING / "debian" / "control").read_text(), re.MULTILINE).group(1)
     needed = {re.sub(r"\s*\(.*\)", "", item).strip() for item in depends.split(",")}
-    assert set(listed) <= needed | {"python3-venv"} and needed - {"python3"} <= set(listed)
+    # netaudio-api-2 (brcook-netaudio) is a package of its own: install.sh connects to it when it's installed.
+    assert set(listed) <= needed | {"python3-venv"} and needed - {"python3", "netaudio-api-2"} <= set(listed)
 
 
 def test_every_unit_goes_into_the_package():
@@ -112,15 +113,22 @@ def test_every_unit_goes_into_the_package():
     assert 'install -m 644 "$REPO"/system/systemd/*.service' in (PACKAGING / "build.sh").read_text()
 
 
-def test_netaudio_runs_as_its_own_user_everywhere():
-    """netaudio parses Dante devices' traffic, so it runs as a user that can't read Virgil's secrets."""
+def test_virgil_uses_the_shared_netaudio_everywhere():
+    """netaudio is brcook-netaudio, from its own package: Virgil joins its group, and stops the netaudio it ran before
+    2.2. The purge still clears what that one left behind."""
     repo = PACKAGING.parent
-    unit = (repo / "system" / "systemd" / "dante-virgil-netaudio.service").read_text()
-    assert "User=dante-virgil-netaudio" in unit and "Group=dante-virgil-netaudio" in unit
-    assert "HOME=/var/lib/dante-virgil-netaudio" in unit and "StateDirectory=dante-virgil-netaudio" in unit
+    assert not (repo / "system" / "systemd" / "dante-virgil-netaudio.service").exists()
+    unit = (repo / "system" / "systemd" / "dante-virgil.service").read_text()
+    assert "After=network-online.target polkit.service brcook-netaudio.service" in unit
+    assert "Wants=network-online.target brcook-netaudio.service" in unit
+    assert "netaudio-api-2" in (PACKAGING / "debian" / "control").read_text()
+    assert "/usr/bin/netaudio" not in (PACKAGING / "build.sh").read_text()
     for installer in (repo / "install.sh", PACKAGING / "debian" / "postinst"):
         text = installer.read_text()
-        assert "NETAUDIO_USER=dante-virgil-netaudio" in text and 'useradd' in text and ".local/share/netaudio" in text
+        assert 'usermod -a -G brcook-netaudio "$SERVICE_USER"' in text, installer.name
+        assert "systemctl disable --now dante-virgil-netaudio.service" in text, installer.name
+        assert "NETAUDIO_USER" not in text and "useradd --system --user-group --no-create-home --home-dir " \
+            "/nonexistent --shell /usr/sbin/nologin \"$NETAUDIO_USER\"" not in text, installer.name
     for purge in (repo / "uninstall.sh", PACKAGING / "debian" / "postrm"):
         text = purge.read_text()
         assert "userdel dante-virgil-netaudio" in text and "/var/lib/dante-virgil-netaudio" in text
@@ -158,18 +166,16 @@ def test_purging_removes_virgils_backups_but_never_an_interface_setup():
 
 
 def test_moving_netaudios_history_is_guarded_in_both_installers():
-    """Root moves files out of a folder the service user owns: only with both services stopped, nothing running
-    as that user, and no symlink on the way (audit finding 12)."""
+    """Root copies files out of a folder the old netaudio user owns: only with that netaudio stopped, no symlink on
+    the way, symlinks inside copied as symlinks, and only while brcook-netaudio has no history of its own."""
     for script in (PACKAGING.parent / "install.sh", PACKAGING / "debian" / "postinst"):
         text = script.read_text()
-        block = text[text.index("/var/lib/dante-virgil\nif"):]
+        block = text[text.index("if getent group brcook-netaudio"):]
         block = block[:block.index("\nfi\n") + 4]
-        assert "systemctl stop dante-virgil.service dante-virgil-netaudio.service" in block, script.name
-        assert '-user "$SERVICE_USER"' in block and "is a symlink" in block, script.name
-        assert "chown -R -h" in block, script.name
+        assert text.index("systemctl disable --now dante-virgil-netaudio.service") < text.index(block), script.name
+        assert '-L "$path"' in block and "/var/lib/brcook-netaudio/event_journal.sqlite" in block, script.name
+        assert 'cp -a "$' in block and "chown -R -h brcook-netaudio:brcook-netaudio" in block, script.name
         assert text.index("Moving netaudio's history") < text.index("restart dante-virgil.service"), script.name
-    install = (PACKAGING.parent / "install.sh").read_text()
-    assert install.index("Moving netaudio's history") < install.index('say "Starting virgild"')
 
 
 def test_virgil_root_needs_nothing_but_the_standard_library(tmp_path):

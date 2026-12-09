@@ -7,7 +7,7 @@ case "$1" in
     remove|deconfigure)
         if [ -d /run/systemd/system ]; then
             systemctl disable --now dante-virgil.service >/dev/null 2>&1 || true
-            for unit in dante-virgil-netaudio dante-virgil-phc2sys dante-virgil-ptp4l dante-virgil-chrony; do
+            for unit in dante-virgil-awake dante-virgil-phc2sys dante-virgil-ptp4l dante-virgil-chrony; do
                 systemctl stop "$unit.service" 2>/dev/null || true
             done
         fi

@@ -157,14 +157,16 @@ LOG_CHUNK = 64 * 1024
 # Members get this long to stop and pack a session, and to send it: generous, since a long one takes a while.
 LOG_PACK_TIMEOUT = 900.0
 LOG_SEND_TIMEOUT = 1800.0
-NETAUDIO_UNIT = "dante-virgil-netaudio.service"
+# brcook-netaudio, the shared netaudio service, installed by its own package.
+NETAUDIO_INSTALLED = Path("/opt/brcook-netaudio")
+# How long after asking netaudio to watch an interface Virgil asks again, if it still hasn't.
+NETAUDIO_INTERFACE_RETRY = 60.0
 DHCP_NAMES_UNIT = "dante-virgil-dhcpnames.service"
 DHCP_NAMES_REQUEST = Path("/run/dante-virgil/dhcp-names.json")
 # Virgil's network choices, readable by every program on the box (see Daemon.publish_network).
 NETWORK_FILE = Path("/run/dante-virgil-public/network.json")
 NETWORK_FILE_VERSION = 1
 AWAKE_UNIT = "dante-virgil-awake.service"
-NETAUDIO_ENV = Path("/run/dante-virgil/netaudio.env")
 
 
 @dataclass
@@ -214,10 +216,12 @@ class Daemon:
     consoles: Consoles | None = field(default=None, init=False)
     # When the management interface's only addresses became link-local ones.
     link_local_since: float | None = field(default=None, init=False)
-    # The PTP interface addresses netaudio's daemon was started for, or None if it's
-    # stopped. It starts unknown: the first check always starts or stops it.
-    netaudio_for: tuple[str, ...] | None = field(default=("unknown",), init=False)
-    systemd: roles.Systemd | None = field(default=None, init=False)
+    # Whether brcook-netaudio is installed, for netaudio's UI on port 8742.
+    netaudio_installed: bool = field(default=False, init=False)
+    # netaudio's Dante interface as it last reported it (GET /dante-interface), or None if it couldn't be asked.
+    netaudio_dante: dict | None = field(default=None, init=False)
+    # When Virgil last asked netaudio to watch the PTP interface (monotonic), and which interface it asked for.
+    netaudio_asked: tuple[str, float] | None = field(default=None, init=False)
     clock: dict | None = field(default=None, init=False)
     # netaudio's UI: its app, and where it's listening (address to site).
     alerts: Alerts | None = field(default=None, init=False)
@@ -1678,21 +1682,19 @@ class Daemon:
 
     # Local Dante devices, through netaudio
 
-    def start_consoles(self, client: NetaudioClient | None = None, systemd: roles.Systemd | None = None) -> None:
-        """Watch the local Dante devices through netaudio's daemon.
+    def start_consoles(self, client: NetaudioClient | None = None) -> None:
+        """Watch the local Dante devices through brcook-netaudio, the shared service, on its socket.
 
-        The daemon itself is started by check_ptp_interface, once the PTP
-        interface has an address: netaudio won't run without one.
+        check_ptp_interface keeps netaudio watching the PTP interface.
         """
         interface = self.config.ptp_interface
         if interface is None or not self.manage_timing:
             return
         if client is None:
-            netaudio = Path(sys.prefix) / "bin" / "netaudio"
-            if not netaudio.exists():
-                log.info("netaudio isn't installed. Dante devices cannot be monitored.")
+            if not NETAUDIO_INSTALLED.exists():
+                log.info("brcook-netaudio isn't installed. Dante devices cannot be monitored.")
                 return
-            self.systemd = systemd or roles.Systemd()
+            self.netaudio_installed = True
         local = lambda: {a: d.follows_this_virgil for a, d in self.ptp.devices.items()}  # noqa: E731
         def clock_identity(address: str) -> str | None:
             device = self.ptp.devices.get(address)
@@ -1724,69 +1726,62 @@ class Daemon:
                                  member_identities=member_identities)
 
     async def check_ptp_interface(self) -> None:
-        """Follow the PTP interface's addresses, and keep netaudio's daemon on the right interface.
-
-        netaudio needs an address. It runs on the PTP interface, where the
-        Dante devices are, whenever that has one; otherwise on the management
-        interface, where its UI still works for looking around the network.
-        """
+        """Follow the PTP interface's addresses, and keep netaudio watching the PTP interface."""
         interface = self.config.ptp_interface
         if interface is None:
             return
         # Dante devices may well be link-local. Every address counts here.
         self.ptp_addresses = tuple(ipv4_addresses(interface, link_local=True))
-        if self.systemd is None:
+        await self.check_netaudio_interface()
+
+    async def check_netaudio_interface(self, now: float | None = None) -> None:
+        """Ask netaudio which interface it watches, and have it watch the PTP interface if it doesn't.
+
+        netaudio keeps the choice in its own preferences, and restarts its services to apply it. It waits for an
+        address by itself. Another program sharing netaudio sees the same choice.
+        """
+        interface = self.config.ptp_interface
+        if self.consoles is None or interface is None:
             return
-        wanted: tuple | None = None
-        if self.ptp_addresses:
-            wanted = (interface, self.ptp_addresses)
-        else:
-            mgmt = self.config.mgmt_interface
-            mgmt_addresses = tuple(ipv4_addresses(mgmt, link_local=True)) if mgmt and mgmt != interface else ()
-            if mgmt_addresses:
-                wanted = (mgmt, mgmt_addresses)
-        if wanted == self.netaudio_for:
+        client = self.consoles.client
+        if not hasattr(client, "dante_interface"):
             return
-        # systemctl waits for the unit to stop, which can take as long as systemd allows a stuck service (90
-        # seconds). Run here, on the event loop, that held up everything virgild does: no heartbeats went out
-        # (members count a leader as lost after 30 seconds without them), and PTPv1's Syncs stopped. So it runs
-        # in a thread, as the timing manager's systemctl calls do, and only this check waits for it.
+        now = time.monotonic() if now is None else now
         try:
-            if wanted is None:
-                log.info("Neither %s nor the management interface has an IP address. netaudio is stopped until at "
-                         "least one interface has an address.", interface)
-                await asyncio.to_thread(self.systemd.stop, NETAUDIO_UNIT)
-            else:
-                NETAUDIO_ENV.write_text(f"NETAUDIO_INTERFACE={wanted[0]}\n")
-                await asyncio.to_thread(self.systemd.restart, NETAUDIO_UNIT)
-                if wanted[0] == interface:
-                    log.info("Started netaudio on %s", interface)
-                else:
-                    log.info("%s has no IP address. netaudio is on %s until it does.",
-                             interface, wanted[0])
-        except (OSError, roles.ServiceError) as error:
-            log.warning("Couldn't control netaudio: %s", error)
+            reported = await client.dante_interface()
+        except (aiohttp.ClientError, OSError, TimeoutError, ValueError):
+            self.netaudio_dante = None
             return
-        self.netaudio_for = wanted
+        self.netaudio_dante = reported if isinstance(reported, dict) else None
+        current = self.netaudio_dante.get("name") if self.netaudio_dante else None
+        if current == interface or (self.netaudio_dante or {}).get("changeable") is False:
+            return  # watching it, or fixed by netaudio's --interface option
+        if self.netaudio_asked is not None and self.netaudio_asked[0] == interface \
+                and now - self.netaudio_asked[1] < NETAUDIO_INTERFACE_RETRY:
+            return  # asked already: netaudio is restarting its services
+        self.netaudio_asked = (interface, now)
+        try:
+            await client.set_dante_interface(interface)
+        except aiohttp.ClientResponseError as error:
+            log.warning("netaudio refused to watch %s: %s", interface, error.message)
+            return
+        except (aiohttp.ClientError, OSError, TimeoutError, ValueError) as error:
+            log.warning("Couldn't ask netaudio to watch %s: %s", interface, error)
+            return
+        log.info("Asked netaudio to watch %s, instead of %s", interface, current or "every interface")
 
-    @property
-    def netaudio_running(self) -> bool:
-        """Whether netaudio's daemon should be running. Without systemd (in tests), it's assumed to be."""
-        if self.systemd is None:
-            return True
-        return self.netaudio_for not in (None, ("unknown",))
-
-    @property
-    def netaudio_interface(self) -> str | None:
-        """The interface netaudio's daemon is running on, if Virgil runs it."""
-        if self.systemd is None or self.netaudio_for in (None, ("unknown",)):
+    def netaudio_interface_state(self) -> dict | None:
+        """netaudio's Dante interface, for the web UI and virgilctl."""
+        reported = self.netaudio_dante
+        if reported is None:
             return None
-        return self.netaudio_for[0]
+        return {"name": reported.get("name"), "state": reported.get("state"), "address": reported.get("address"),
+                "fixed": reported.get("changeable") is False}
 
     async def watch_alerts(self) -> None:
         while True:
             await asyncio.sleep(3.0)
-            if self.alerts is not None and (self.systemd is None or self.netaudio_running):
+            if self.alerts is not None:
                 try:
                     await self.alerts.poll()
                 except Exception:
@@ -1795,11 +1790,6 @@ class Daemon:
     async def watch_consoles(self) -> None:
         while True:
             await asyncio.sleep(POLL_INTERVAL)
-            if self.consoles is not None and not self.netaudio_running:
-                # Stopped on purpose: nothing to poll or warn about.
-                self.consoles.devices.clear()
-                self.consoles.reachable = None
-                continue
             if self.consoles is not None:
                 try:
                     await self.consoles.poll()
@@ -2412,11 +2402,11 @@ class Daemon:
                     "warnings": self.ptp_warnings(),
                 },
                 "netaudio": None if self.consoles is None else {
-                    "running": self.netaudio_running,
+                    "running": True,
                     "reachable": self.consoles.reachable,
                     "api_refused": self.consoles.api_refused,
-                    "ui_port": NETAUDIO_PROXY_PORT if self.systemd is not None else None,
-                    "interface": self.netaudio_interface,
+                    "ui_port": NETAUDIO_PROXY_PORT if self.netaudio_installed else None,
+                    "dante_interface": self.netaudio_interface_state(),
                 },
                 "dante_devices": self.consoles.summaries() if self.consoles else [],
                 "device_settings": {
@@ -2618,7 +2608,7 @@ class Daemon:
 
     def netaudio_web(self) -> web.Application:
         """netaudio's UI, passed through behind Virgil's login, on the same interfaces as the web UI (see
-        web_allowed). netaudio itself is reached on loopback."""
+        web_allowed). netaudio itself is reached on its socket."""
         def logged_in(token: str | None) -> bool:
             return self.web is not None and self.web.sessions.valid(token)
 
@@ -2816,7 +2806,7 @@ async def start_extras(daemon: Daemon, host: str, public: web.AppRunner) -> list
         await web.TCPSite(redirect, host, HTTP_PORT).start()
     except OSError as error:
         log.warning("Couldn't redirect HTTP on port %d: %s", HTTP_PORT, error)
-    if daemon.systemd is not None:  # netaudio is installed
+    if daemon.netaudio_installed:
         netaudio = web.AppRunner(daemon.netaudio_web(), access_log=None)
         await netaudio.setup()
         runners.append(netaudio)

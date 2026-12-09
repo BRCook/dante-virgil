@@ -1,8 +1,8 @@
 [Unit]
 Description=Virgil
 Documentation=https://github.com/BRCook/dante-virgil
-After=network-online.target polkit.service
-Wants=network-online.target
+After=network-online.target polkit.service brcook-netaudio.service
+Wants=network-online.target brcook-netaudio.service
 
 [Service]
 Type=simple

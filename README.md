@@ -73,10 +73,10 @@ Virgil's PTP is not immune to the multicast handling issues that regular Dante c
 
 ## Install
 
-On each Clock Box, running Debian 13, download the package for its architecture (amd64 or arm64) from the [latest release](https://github.com/BRCook/dante-virgil/releases/latest), then:
+On each Clock Box, running Debian 13, download the package for its architecture (amd64 or arm64) from the [latest release](https://github.com/BRCook/dante-virgil/releases/latest), and brcook-netaudio's from [netaudio's latest release](https://github.com/BRCook/netaudio/releases/latest), then:
 
 ```bash
-sudo apt install ./dante-virgil_*_amd64.deb       # Install, or update: keeps your settings
+sudo apt install ./brcook-netaudio_*_amd64.deb ./dante-virgil_*_amd64.deb   # Install, or update: keeps your settings
 sudo apt remove dante-virgil                       # Uninstall (purge, instead of remove, deletes your settings too)
 ```
 
@@ -84,7 +84,7 @@ Without internet access, use the release's `dante-virgil-offline` bundle instead
 
 To check that a download is legitimate, run `gh attestation verify <file> --repo BRCook/dante-virgil` with GitHub's `gh` tool.
 
-Or, to install from a copy of the source:
+Or, to install from a copy of the source, after installing brcook-netaudio's package:
 
 ```bash
 git clone https://github.com/BRCook/dante-virgil.git

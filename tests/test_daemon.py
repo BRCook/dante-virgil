@@ -398,61 +398,69 @@ def test_a_link_local_address_counts_once_dhcp_has_had_its_chance(tmp_path, monk
     assert a.addresses == ("10.10.100.251",) and a.networks == ("10.10.100.0/24",)
 
 
-def test_netaudio_follows_the_ptp_interface_and_falls_back_to_management(tmp_path, monkeypatch):
-    import virgil.daemon as daemon_module
+def test_netaudio_is_asked_to_watch_the_ptp_interface(tmp_path):
+    import aiohttp
+
+    from virgil.consoles import Consoles
 
     paths, identities, configs = make_pair(tmp_path)
-    config = config_file.load(paths["B"])
-    config.ptp_interface, config.mgmt_interface = "enp1s0", "enp5s0"
-    config_file.save(config, paths["B"])
     b = Daemon(paths["B"], identities["B"])
-    addresses = {"enp1s0": [], "enp5s0": []}
-    _fake_interfaces(monkeypatch, addresses)
-    monkeypatch.setattr(daemon_module, "NETAUDIO_ENV", tmp_path / "netaudio.env")
+    b.config.ptp_interface = "enp2s0.20"
 
-    import threading
+    class Client:
+        def __init__(self):
+            self.reported = {"name": None, "state": "all_interfaces", "address": None, "changeable": True}
+            self.asked = []
+            self.refuse = None
 
-    class Systemd:
-        calls = []
-        threads = set()
+        async def dante_interface(self):
+            return dict(self.reported)
 
-        def restart(self, unit, block=True):
-            self.threads.add(threading.current_thread())
-            self.calls.append(("restart", (tmp_path / "netaudio.env").read_text().strip()))
+        async def set_dante_interface(self, name):
+            if self.refuse:
+                raise aiohttp.ClientResponseError(None, (), status=self.refuse, message="no network interface")
+            self.asked.append(name)
+            return {"name": name, "restarting": True}
 
-        def stop(self, unit):
-            self.threads.add(threading.current_thread())
-            self.calls.append(("stop", None))
+    client = Client()
+    b.consoles = Consoles(client, lambda: {}, lambda: {})
+    asyncio.run(b.check_netaudio_interface(now=100.0))
+    assert client.asked == ["enp2s0.20"]
+    asyncio.run(b.check_netaudio_interface(now=110.0))
+    assert client.asked == ["enp2s0.20"]  # not again while netaudio restarts its services
+    asyncio.run(b.check_netaudio_interface(now=170.0))
+    assert client.asked == ["enp2s0.20", "enp2s0.20"]  # still not watching it a minute on: asked again
+    client.reported = {"name": "enp2s0.20", "state": "waiting_for_address", "address": None, "changeable": True}
+    asyncio.run(b.check_netaudio_interface(now=300.0))
+    assert len(client.asked) == 2
+    assert b.netaudio_interface_state() == {"name": "enp2s0.20", "state": "waiting_for_address", "address": None,
+                                            "fixed": False}
+    # Fixed by netaudio's --interface option: Virgil doesn't ask, and says so.
+    client.reported = {"name": "enp1s0", "state": "watching", "address": "10.0.0.2", "changeable": False}
+    asyncio.run(b.check_netaudio_interface(now=500.0))
+    assert len(client.asked) == 2 and b.netaudio_interface_state()["fixed"] is True
+    # Refused (no such interface yet): logged, and tried again later.
+    client.reported = {"name": "enp1s0", "state": "watching", "address": "10.0.0.2", "changeable": True}
+    client.refuse = 404
+    asyncio.run(b.check_netaudio_interface(now=600.0))
+    assert len(client.asked) == 2 and b.netaudio_asked == ("enp2s0.20", 600.0)
 
-    systemd = Systemd()
-    b.systemd = systemd
-    asyncio.run(b.check_ptp_interface())
-    # systemctl can wait a long time for a stuck service: never on the event loop's own thread, where it would
-    # hold up heartbeats and PTPv1 for as long.
-    assert threading.main_thread() not in systemd.threads
-    assert systemd.calls == [("stop", None)]  # no addresses anywhere yet
-    addresses["enp5s0"] = ["192.168.30.15/24"]
-    asyncio.run(b.check_ptp_interface())
-    assert systemd.calls[-1] == ("restart", "NETAUDIO_INTERFACE=enp5s0")  # its UI still works
-    assert b.netaudio_interface == "enp5s0"
-    addresses["enp1s0"] = ["169.254.40.2/16"]  # a link-local Dante network counts at once
-    asyncio.run(b.check_ptp_interface())
-    asyncio.run(b.check_ptp_interface())
-    assert systemd.calls[-1] == ("restart", "NETAUDIO_INTERFACE=enp1s0") and len(systemd.calls) == 3
-    addresses["enp1s0"] = []
-    asyncio.run(b.check_ptp_interface())
-    assert systemd.calls[-1] == ("restart", "NETAUDIO_INTERFACE=enp5s0")
 
+def test_netaudio_unreachable_clears_its_interface_state(tmp_path):
+    from virgil.consoles import Consoles
 
-def test_netaudio_stopped_on_purpose_isnt_a_problem(tmp_path):
     paths, identities, configs = make_pair(tmp_path)
     b = Daemon(paths["B"], identities["B"])
-    assert b.netaudio_running  # without systemd (as here), assumed running
-    b.systemd = object()
-    b.netaudio_for = None
-    assert not b.netaudio_running
-    b.netaudio_for = ("10.10.100.211",)
-    assert b.netaudio_running
+    b.config.ptp_interface = "enp1s0"
+
+    class Client:
+        async def dante_interface(self):
+            raise ConnectionRefusedError("no socket")
+
+    b.consoles = Consoles(Client(), lambda: {}, lambda: {})
+    b.netaudio_dante = {"name": "enp1s0"}
+    asyncio.run(b.check_netaudio_interface())
+    assert b.netaudio_dante is None and b.netaudio_interface_state() is None
 
 
 def test_hand_over_between_two_daemons(tmp_path):
@@ -874,7 +882,7 @@ def test_unreachable_netaudio_drops_old_readings():
 
     from virgil.consoles import Consoles, DanteDevice, NetaudioClient
 
-    consoles = Consoles(NetaudioClient("http://127.0.0.1:9", timeout=1), lambda: {}, lambda: {})
+    consoles = Consoles(NetaudioClient("http://127.0.0.1:9", timeout=1, socket=None), lambda: {}, lambda: {})
     consoles.devices = {"10.0.0.5": DanteDevice("Wing.local.", "Wing", "10.0.0.5", None, None, True, False, 5000)}
     asyncio.run(consoles.poll())
     assert consoles.devices == {} and consoles.summaries() == []

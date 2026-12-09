@@ -1,15 +1,15 @@
 #!/bin/sh
-# Install or upgrade Virgil: what install.sh does from a git checkout, done the package's way. Only virgild
-# (and netaudio, when netaudio changes) is restarted: never the timing services, and audio carries on.
+# Install or upgrade Virgil: what install.sh does from a git checkout, done the package's way. Only virgild is
+# restarted: never the timing services, and audio carries on.
 set -e
 
 PREFIX=/opt/dante-virgil
 VENV=$PREFIX/venv
 WHEELS=$PREFIX/wheels
 SERVICE_USER=dante-virgil
-# netaudio runs as a separate user, which can't read Virgil's config or keys (see dante-virgil-netaudio.service).
-NETAUDIO_USER=dante-virgil-netaudio
-NETAUDIO_STATE=/var/lib/dante-virgil-netaudio
+# netaudio is brcook-netaudio, the shared service, from its own package. Before 2.2, Virgil ran its own netaudio,
+# keeping its history here.
+OLD_NETAUDIO_STATE=/var/lib/dante-virgil-netaudio
 CONFIG_DIR=/etc/dante-virgil
 APPARMOR_PROFILE=/etc/apparmor.d/usr.sbin.chronyd
 APPARMOR_LOCAL=/etc/apparmor.d/local/usr.sbin.chronyd
@@ -25,14 +25,10 @@ if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
 fi
 # phc2sys has no query interface; virgild reads its reports from the journal.
 usermod -a -G systemd-journal "$SERVICE_USER"
-if ! id -u "$NETAUDIO_USER" >/dev/null 2>&1; then
-    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$NETAUDIO_USER"
-fi
 
 # The Python environment, from the wheels in the package: no network, and every file checked against its hash.
 # It's only rebuilt when the dependencies (or Python) change; otherwise only Virgil itself is reinstalled.
 stamp="$(sha256sum "$PREFIX/requirements.lock" | cut -d' ' -f1) $(python3 --version)"
-rebuilt=""
 if [ -x "$VENV/bin/python" ] && [ "$(cat "$VENV/.requirements.sha256" 2>/dev/null)" = "$stamp" ]; then
     echo "Updating Virgil in $VENV"
 else
@@ -41,7 +37,6 @@ else
     "$VENV/bin/pip" install --quiet --no-index --find-links "$WHEELS" --no-deps --require-hashes \
         -r "$PREFIX/requirements.lock"
     echo "$stamp" > "$VENV/.requirements.sha256"
-    rebuilt=1
 fi
 "$VENV/bin/pip" install --quiet --no-index --find-links "$WHEELS" --no-deps --require-hashes --force-reinstall \
     -r "$PREFIX/virgil.lock"
@@ -110,34 +105,28 @@ fi
 # user, the certificate and key already belong to it, with the right permissions (see virgil.tls.generate).
 runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" tls init
 
-# Before Virgil 2.0, netaudio ran as $SERVICE_USER, keeping its history and caches in that user's folder. Move
-# them to netaudio's folder. Root works in a folder $SERVICE_USER owns here, where a symlink could misdirect the move:
-# both services are stopped first, and the move only goes ahead with no process running as $SERVICE_USER and no
-# symlink on the way. Otherwise netaudio starts with an empty history.
-old_home=/var/lib/dante-virgil
-if [ ! -e "$NETAUDIO_STATE/.local/share/netaudio" ] && { [ -e "$old_home/.local/share/netaudio" ] || \
-        [ -e "$old_home/.cache/netaudio" ] || [ -e "$old_home/.config/netaudio" ]; }; then
-    systemctl stop dante-virgil.service dante-virgil-netaudio.service 2>/dev/null || true
+# Virgil's own netaudio, before 2.2: stopped. Its unit went with the old package's files.
+if systemd_running; then
+    systemctl disable --now dante-virgil-netaudio.service >/dev/null 2>&1 || true
+fi
+# Virgil reaches netaudio's socket as a member of its group (the package depends on netaudio-api-2). netaudio's
+# history from Virgil's own netaudio (2.0 to 2.1) moves across once, while the shared service has none of its own.
+# That netaudio is stopped above, so nothing runs as its user, and copying with -a keeps any symlink a symlink.
+if getent group brcook-netaudio >/dev/null; then
+    usermod -a -G brcook-netaudio "$SERVICE_USER"
+    history="$OLD_NETAUDIO_STATE/.local/share/netaudio"
     linked=""
-    for path in "$old_home" "$old_home/.local" "$old_home/.local/share" "$old_home/.cache" "$old_home/.config" \
-            "$old_home/.local/share/netaudio" "$old_home/.cache/netaudio" "$old_home/.config/netaudio"; do
+    for path in "$OLD_NETAUDIO_STATE" "$OLD_NETAUDIO_STATE/.local" "$OLD_NETAUDIO_STATE/.local/share" "$history"; do
         if [ -L "$path" ]; then linked="$path"; fi
     done
-    if find /proc -mindepth 1 -maxdepth 1 -regex "/proc/[0-9]+" -user "$SERVICE_USER" 2>/dev/null | grep -q .; then
-        echo "Not moving netaudio's history: something is still running as $SERVICE_USER"
-    elif [ -n "$linked" ]; then
-        echo "Not moving netaudio's history: $linked is a symlink"
-    else
-        echo "Moving netaudio's history to its own folder, $NETAUDIO_STATE"
-        install -d -m 700 -o "$NETAUDIO_USER" -g "$NETAUDIO_USER" "$NETAUDIO_STATE"
-        for part in .local/share/netaudio .cache/netaudio .config/netaudio; do
-            if [ -e "$old_home/$part" ]; then
-                mkdir -p "$NETAUDIO_STATE/$(dirname "$part")"
-                mv "$old_home/$part" "$NETAUDIO_STATE/$part"
-            fi
-        done
-        chown -R -h "$NETAUDIO_USER:$NETAUDIO_USER" "$NETAUDIO_STATE"
-        rmdir "$old_home/.local/share" "$old_home/.local" "$old_home/.cache" "$old_home/.config" 2>/dev/null || true
+    if [ -d "$history" ] && [ -z "$linked" ] && [ -d /var/lib/brcook-netaudio ] && \
+            [ ! -e /var/lib/brcook-netaudio/event_journal.sqlite ]; then
+        echo "Moving netaudio's history to brcook-netaudio"
+        if systemd_running; then systemctl stop brcook-netaudio.service; fi
+        cp -a "$history/." /var/lib/brcook-netaudio/
+        chown -R -h brcook-netaudio:brcook-netaudio /var/lib/brcook-netaudio
+        mv "$history" "$history.moved"
+        if systemd_running; then systemctl start brcook-netaudio.service; fi
     fi
 fi
 
@@ -148,18 +137,6 @@ if systemd_running; then
     systemctl mask chrony.service >/dev/null 2>&1 || true
     systemctl enable dante-virgil.service >/dev/null 2>&1
     systemctl restart dante-virgil.service
-    # A rebuilt environment may hold a new netaudio, and one still running as $SERVICE_USER is running as the old
-    # user: either way, restart it. That only pauses monitoring and alerts for a few seconds: netaudio isn't in the
-    # timing path.
-    netaudio_pid=$(systemctl show -p MainPID --value dante-virgil-netaudio.service 2>/dev/null || echo 0)
-    netaudio_runs_as=""
-    if [ "$netaudio_pid" != 0 ]; then
-        netaudio_runs_as=$(ps -o user= -p "$netaudio_pid" 2>/dev/null | tr -d ' ')
-    fi
-    if systemctl is-active --quiet dante-virgil-netaudio.service && \
-            { [ -n "$rebuilt" ] || [ "$netaudio_runs_as" != "$NETAUDIO_USER" ]; }; then
-        systemctl restart dante-virgil-netaudio.service
-    fi
 fi
 
 if ! grep -q '^ptp_interface' "$CONFIG_DIR/virgil.toml"; then

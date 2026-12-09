@@ -75,7 +75,7 @@ def test_netaudio_needs_virgils_login_and_passes_everything_through():
 
     async def scenario():
         upstream_runner, upstream = await _serve(fake.app())
-        proxy_runner, proxy = await _serve(netaudio_app(lambda token: token == "good", upstream=upstream))
+        proxy_runner, proxy = await _serve(netaudio_app(lambda token: token == "good", upstream=upstream, socket=None))
         try:
             results = {}
             async with aiohttp.ClientSession(auto_decompress=False) as session:
@@ -126,7 +126,7 @@ def test_netaudio_refuses_requests_another_page_made(method, headers, allowed):
 
     async def scenario():
         upstream_runner, upstream = await _serve(fake.app())
-        proxy_runner, proxy = await _serve(netaudio_app(lambda token: token == "good", upstream=upstream))
+        proxy_runner, proxy = await _serve(netaudio_app(lambda token: token == "good", upstream=upstream, socket=None))
         own = proxy.removeprefix("http://")
         sent = {key: value.replace("ORIGIN", own) for key, value in headers.items()}
         try:
@@ -146,7 +146,7 @@ def test_netaudio_refuses_requests_another_page_made(method, headers, allowed):
 
 def test_netaudio_not_running():
     async def scenario():
-        runner, proxy = await _serve(netaudio_app(lambda token: True, upstream="http://127.0.0.1:9"))
+        runner, proxy = await _serve(netaudio_app(lambda token: True, upstream="http://127.0.0.1:9", socket=None))
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get(f"{proxy}/") as reply:
@@ -166,7 +166,7 @@ def test_a_browser_closing_a_live_stream_is_not_an_error(caplog):
 
     async def scenario():
         upstream_runner, upstream = await _serve(fake.app())
-        proxy_runner, proxy = await _serve(netaudio_app(lambda token: True, upstream=upstream))
+        proxy_runner, proxy = await _serve(netaudio_app(lambda token: True, upstream=upstream, socket=None))
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get(f"{proxy}/events") as reply:
@@ -201,7 +201,7 @@ def test_nothing_from_netaudios_ui_can_be_framed():
 
     async def scenario():
         upstream_runner, upstream = await _serve(fake.app())
-        proxy_runner, proxy = await _serve(netaudio_app(lambda token: token == "good", upstream=upstream))
+        proxy_runner, proxy = await _serve(netaudio_app(lambda token: token == "good", upstream=upstream, socket=None))
         try:
             seen = []
             async with aiohttp.ClientSession() as session:

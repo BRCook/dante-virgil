@@ -29,10 +29,13 @@ from virgil.config import DeviceSettings
 
 log = logging.getLogger("virgild.consoles")
 
-NETAUDIO_URL = "http://127.0.0.1:4780"
+# brcook-netaudio, the shared service: its HTTP API on a Unix socket, for members of group brcook-netaudio.
+NETAUDIO_SOCKET = "/run/brcook-netaudio/api.sock"
+# Any host name works on the socket.
+NETAUDIO_URL = "http://localhost"
 # The major version of netaudio's API that Virgil speaks, sent with every request. netaudio answers 406 to a
 # version it doesn't offer.
-API_VERSION = "1"
+API_VERSION = "2"
 API_VERSION_HEADER = "NetAudio-API-Version"
 
 
@@ -282,18 +285,22 @@ def parse_devices(data: Any) -> list[DanteDevice]:
 
 
 class NetaudioClient:
-    def __init__(self, base_url: str = NETAUDIO_URL, timeout: float = 5.0):
+    """netaudio's HTTP API, on its Unix socket (or at a URL, with socket None)."""
+
+    def __init__(self, base_url: str = NETAUDIO_URL, timeout: float = 5.0, socket: str | None = NETAUDIO_SOCKET):
         self.base_url = base_url
+        self.socket = socket
         self._timeout = aiohttp.ClientTimeout(total=timeout)
 
     async def _request(self, method: str, path: str, body: dict | None = None) -> Any:
-        async with aiohttp.ClientSession(timeout=self._timeout) as session:
+        connector = aiohttp.UnixConnector(path=self.socket) if self.socket else None
+        async with aiohttp.ClientSession(timeout=self._timeout, connector=connector) as session:
             headers = {API_VERSION_HEADER: API_VERSION}
             async with session.request(method, self.base_url + path, json=body, headers=headers) as reply:
                 if reply.status == 406:
                     raise NetaudioAPIRefused(f"netaudio doesn't offer API version {API_VERSION}")
                 data = await reply.json(content_type=None)
-                if reply.status != 200:
+                if reply.status not in (200, 202):
                     message = data.get("error") if isinstance(data, dict) else None
                     raise aiohttp.ClientResponseError(reply.request_info, (), status=reply.status,
                                                       message=str(message or reply.status))
@@ -315,6 +322,14 @@ class NetaudioClient:
 
     async def set_aes67(self, server_name: str, enabled: bool) -> Any:
         return await self._request("POST", "/set-aes67", {"device": server_name, "enabled": enabled})
+
+    async def dante_interface(self) -> Any:
+        """The interface netaudio watches, its address and its state, and the machine's interfaces."""
+        return await self._request("GET", "/dante-interface")
+
+    async def set_dante_interface(self, name: str) -> Any:
+        """Have netaudio watch an interface. It restarts its services, and answers 202."""
+        return await self._request("PUT", "/dante-interface", {"name": name})
 
 
 @dataclass

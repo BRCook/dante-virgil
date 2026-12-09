@@ -5,7 +5,7 @@ Maintainer: Benjamin Cook <BRCook@users.noreply.github.com>
 Installed-Size: @SIZE@
 Section: net
 Priority: optional
-Depends: python3 (>= 3.13), python3 (<< 3.14), python3-venv, chrony, linuxptp, ethtool, iproute2, openssl, polkitd, util-linux-extra
+Depends: python3 (>= 3.13), python3 (<< 3.14), python3-venv, netaudio-api-2, chrony, linuxptp, ethtool, iproute2, openssl, polkitd, util-linux-extra
 Recommends: pci.ids
 Homepage: https://github.com/BRCook/dante-virgil
 Description: PTPv2 clocking for Dante over wireless links

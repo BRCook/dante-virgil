@@ -11,6 +11,9 @@
 # installing the build's tools). The offline bundle includes everything a bare system lacks, even what
 # this machine has installed for building (python3, for one).
 #
+# NETAUDIO_DEB names brcook-netaudio's .deb for this architecture, which the package depends on: the offline bundle
+# includes it, and apt resolves the rest with it. Without it, the offline bundle isn't built.
+#
 # For testing the package itself away from Debian 13: PYTHON names a Python 3.13 to download the wheels with, and
 # NO_BUNDLE=1 skips the offline bundle (apt elsewhere would fetch the wrong distribution's packages).
 #
@@ -71,7 +74,6 @@ install -m 644 "$REPO"/system/systemd/*.service "$ROOT/usr/lib/systemd/system/"
 install -m 644 "$REPO/system/tmpfiles.d/dante-virgil.conf" "$ROOT/usr/lib/tmpfiles.d/"
 install -m 644 "$REPO/system/polkit/50-dante-virgil.rules" "$ROOT/usr/share/polkit-1/rules.d/"
 ln -s "$PREFIX/venv/bin/virgilctl" "$ROOT/usr/bin/virgilctl"
-ln -s "$PREFIX/venv/bin/netaudio" "$ROOT/usr/bin/netaudio"
 install -m 644 "$REPO/LICENSE" "$ROOT/usr/share/doc/dante-virgil/copyright"
 install -m 644 "$REPO/README.md" "$ROOT/usr/share/doc/dante-virgil/README.md"
 install -d "$ROOT/usr/share/lintian/overrides"
@@ -91,6 +93,9 @@ DEB=$OUT/dante-virgil_${VERSION}_${ARCH}.deb
 dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB" >/dev/null
 echo "    $DEB"
 [[ -z ${NO_BUNDLE:-} ]] || exit 0
+[[ -n ${NETAUDIO_DEB:-} && -f $NETAUDIO_DEB ]] \
+    || die "the offline bundle needs brcook-netaudio's .deb: set NETAUDIO_DEB (or NO_BUNDLE=1 to skip the bundle)"
+NETAUDIO_DEB=$(realpath "$NETAUDIO_DEB")
 
 echo "==> Gathering the Debian packages a bare Debian 13 lacks, for the offline bundle"
 BUNDLE=dante-virgil-offline_${VERSION}_${ARCH}
@@ -98,8 +103,9 @@ mkdir -p "$WORK/$BUNDLE/debs" "$WORK/apt/partial"
 apt-get update -qq
 # apt works out what the package needs beyond what a bare Debian 13 has (see BARE_STATUS), and fetches it.
 apt-get install -qq --download-only --no-install-recommends -o Dir::Cache::archives="$WORK/apt" \
-    -o Dir::State::status="${BARE_STATUS:-/var/lib/dpkg/status}" "$DEB" pci.ids >/dev/null
+    -o Dir::State::status="${BARE_STATUS:-/var/lib/dpkg/status}" "$DEB" "$NETAUDIO_DEB" pci.ids >/dev/null
 cp "$WORK"/apt/*.deb "$WORK/$BUNDLE/debs/"
+cp "$NETAUDIO_DEB" "$WORK/$BUNDLE/debs/"
 cp "$DEB" "$WORK/$BUNDLE/"
 install -m 755 "$REPO/packaging/install-offline.sh" "$WORK/$BUNDLE/install.sh"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@ARCH@/$ARCH/g" "$REPO/packaging/README-offline.txt" > "$WORK/$BUNDLE/README.txt"

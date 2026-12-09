@@ -26,7 +26,8 @@ log = logging.getLogger("virgild.web")
 HTTP_PORT = 80
 HTTPS_PORT = 443
 NETAUDIO_PROXY_PORT = 8742
-NETAUDIO_URL = "http://127.0.0.1:4780"
+NETAUDIO_URL = "http://localhost"
+NETAUDIO_SOCKET = "/run/brcook-netaudio/api.sock"
 
 # Headers that belong to one connection, not the request or response itself.
 HOP_BY_HOP = {
@@ -87,14 +88,17 @@ def from_elsewhere(request: web.Request) -> bool:
     return request.method not in SAFE_METHODS and origin is not None and origin != f"https://{request.host}"
 
 
-def netaudio_app(logged_in: Callable[[str | None], bool], upstream: str = NETAUDIO_URL) -> web.Application:
-    """netaudio's web UI and API, for logged-in Virgil users only."""
+def netaudio_app(logged_in: Callable[[str | None], bool], upstream: str = NETAUDIO_URL,
+                 socket: str | None = NETAUDIO_SOCKET) -> web.Application:
+    """netaudio's web UI and API, for logged-in Virgil users only, from netaudio's socket (or a URL, with socket
+    None)."""
     session: aiohttp.ClientSession | None = None
 
     async def start(app: web.Application) -> None:
         nonlocal session
         # Pass responses through untouched, gzip and all, and never time out a live event stream.
         session = aiohttp.ClientSession(auto_decompress=False,
+                                        connector=aiohttp.UnixConnector(path=socket) if socket else None,
                                         timeout=aiohttp.ClientTimeout(total=None, connect=5, sock_read=None))
 
     async def stop(app: web.Application) -> None:

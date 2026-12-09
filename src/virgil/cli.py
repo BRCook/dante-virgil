@@ -914,8 +914,14 @@ def cmd_status(args: argparse.Namespace) -> int:
             print("  Local Dante devices: none heard yet")
         for device in devices:
             print("  " + _describe_device(dante.get(device["address"]), device))
-    if netaudio is not None and netaudio.get("running", True) and netaudio.get("reachable") is False:
-        print("  WARNING: can't reach netaudio (systemctl status dante-virgil-netaudio)")
+    if netaudio is not None and netaudio.get("reachable") is False:
+        print("  WARNING: can't reach netaudio (systemctl status brcook-netaudio)")
+    dante = (netaudio or {}).get("dante_interface")
+    if dante and ptp.get("interface") and dante.get("name") != ptp["interface"]:
+        how = "set by its --interface option" if dante.get("fixed") else "Virgil has asked it to switch"
+        print(f"  WARNING: netaudio watches {dante.get('name') or 'every interface'}, not {ptp['interface']} ({how})")
+    elif dante and dante.get("state") == "waiting_for_address":
+        print(f"  netaudio is waiting for {dante.get('name')} to get an IP address")
     for warning in ptp.get("warnings") or []:
         print(f"  WARNING: {warning}")
     for device in status.get("dante_devices") or []:

@@ -55,9 +55,9 @@ Virgil is three programs:
 
 Anything that needs root — writing the timing services' configs, setting the hardware clock, editing network configuration — is done by `virgil-root`, run from one-shot systemd units. `virgild` asks for one of these jobs by writing a small request file and starting the matching unit. It's allowed to start those units (and only those units) by a polkit rule that lets the `dante-virgil` user start and stop units whose names begin with `dante-virgil-`. Before acting on a request, `virgil-root` checks it thoroughly: interface names must match a strict pattern, numbers must be in sensible ranges, and addresses must be plain IPv4, and every file it reads is opened without following symlinks and with a size limit. It also never writes in a directory `virgild` owns: what it generates goes to `/run/dante-virgil-generated/`, and what it has to remember to `/var/lib/dante-virgil-root/`, both writable by root alone (root writing in someone else's directory can be steered elsewhere with a symlink). A compromised `virgild` therefore can't use `virgil-root` to do anything beyond what Virgil normally does.
 
-`virgil-root` runs from a separate copy of Virgil's modules in `/opt/dante-virgil/root`, using Debian's Python with `-IS`. It can import only the standard library and Virgil's modules, and none of netaudio's dependencies run as root.
+`virgil-root` runs from a separate copy of Virgil's modules in `/opt/dante-virgil/root`, using Debian's Python with `-IS`. It can import only the standard library and Virgil's modules, and none of Virgil's Python dependencies run as root.
 
-netaudio's daemon runs as a user of its own, `dante-virgil-netaudio`, not as `dante-virgil`. `virgild` only talks to it over its API, on loopback.
+netaudio is a service of its own, `brcook-netaudio`, from its own package, running as user `brcook-netaudio`. `virgild` talks to it over its API, on its socket, as a member of group `brcook-netaudio` \[see [netaudio](#netaudio)\].
 
 The actual timekeeping is done by three standard programs: **chrony** (NTP), **ptp4l** (PTP) and **phc2sys** (which copies the system clock onto the NIC's hardware clock). `virgild` configures them, starts and stops them, and watches them — but it isn't in the timing path itself. If `virgild` stops or crashes, the timing services carry on normally. As Virgil was designed for use in live productions, this "fail-safe" behaviour is essential to prevent possibly catastrophic failure of the Dante system in the event of a Virgil crash. The one exception is PTPv1, which `virgild` serves itself — but only when nothing else on its side of the link can do it instead \[see [Serving PTPv1](#serving-ptpv1)\].
 
@@ -75,7 +75,6 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | `dante-virgil-dhcpnames` | `virgil-root dhcpnames`, which tidies the network configuration \[see [Networking](#networking)\]. |
 | `dante-virgil-hwstamp` | `virgil-root hwstamp`, which turns hardware timestamping on when ptp4l won't be running to do it \[see [Serving PTPv1 Instead of PTPv2](#serving-ptpv1-instead-of-ptpv2)\]. |
 | `dante-virgil-awake` | Holds `/dev/cpu_dma_latency` at 0, keeping the processors out of their sleep states while Virgil runs \[see [Processor Sleep States](#processor-sleep-states)\]. Stops with `virgild`. |
-| `dante-virgil-netaudio` | netaudio's daemon, which Virgil uses to talk to the Dante devices \[see [Dante Devices](#dante-devices)\], as the `dante-virgil-netaudio` user. |
 
 ### Files
 
@@ -88,7 +87,6 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | `/run/dante-virgil-public/` | `network.json`, Virgil's network choices for other programs \[see [For Other Programs](#for-other-programs)\]. |
 | `/run/dante-virgil-generated/` | The configs `virgil-root prepare` generates, and `chrony.keys` \[see [Authenticated NTP](#authenticated-ntp)\]. |
 | `/var/lib/dante-virgil/` | `events.jsonl` (the history of alerts and the group's events, which survives reboots), `recordings/` (logging sessions), `timestamping.json` (NICs caught losing transmit timestamps; see [Transmit Timestamp Slots](#transmit-timestamp-slots)) and `contacts.json` (where each member last answered; see [Finding Each Other](#finding-each-other)). |
-| `/var/lib/dante-virgil-netaudio/` | netaudio's history and caches. |
 | `/var/lib/dante-virgil-root/` | `timestamping-probe.json` (each NIC's probe results), written by `virgil-root`. Only root can write here. |
 | `/opt/dante-virgil/venv` | The Python environment Virgil runs from. |
 | `/opt/dante-virgil/root` | The copy of Virgil's modules `virgil-root` runs from \[see [Processes and Privileges](#processes-and-privileges)\]. |
@@ -102,7 +100,6 @@ The actual timekeeping is done by three standard programs: **chrony** (NTP), **p
 | 8740 | The same web UI and API, but always with the identity certificate. `virgilctl`, invites and joining use this port, since they check the identity certificate. |
 | 8741 | The group API, which only accepts connections from other members \[see [TLS](#tls)\]. |
 | 8742 | netaudio's web UI, passed through behind Virgil's login (on the same interfaces as the web UI). |
-| 4780 | netaudio's API (on loopback only). |
 | 319, 320 | PTP. ptp4l and Virgil's PTPv1 grandmaster share these. |
 
 The web UI (ports 80, 443 and 8740) answers on every interface except the PTP one by default. It can be limited to a list of interfaces instead, with `web_interfaces` or under **Web UI** on the Settings page. The management interface and loopback always answer. The PTP interface only answers if it's in the list, which is **not** recommended, since that puts the login page on the Dante network. A request arriving on any other interface is refused.
@@ -401,7 +398,11 @@ Virgil was built and tested with mixing consoles, but nothing in it is specific 
 
 ### netaudio
 
-Virgil talks to Dante devices through [netaudio](https://github.com/BRCook/netaudio), a Dante control tool by Christopher Ritsen. Virgil uses my fork of it, which adds PTPv2 control (among many other things). Virgil runs netaudio's daemon on the PTP interface, and reads its HTTP API. netaudio's daemon won't start without an IP address, so while the PTP interface has none, Virgil runs it on the management interface instead, and moves it back once the PTP interface has an address. netaudio is installed from prebuilt release files.
+Virgil talks to Dante devices through [netaudio](https://github.com/BRCook/netaudio), a Dante control tool by Christopher Ritsen. Virgil uses my fork of it, which adds PTPv2 control (among many other things), installed as `brcook-netaudio`: one netaudio service per machine, which Virgil, Headhunter and other programs share. Virgil's package depends on it (`netaudio-api-2`), and `install.sh` connects to it when it's installed.
+
+- **The socket:** Virgil reads netaudio's HTTP API on `/run/brcook-netaudio/api.sock`, as a member of group `brcook-netaudio`, and sends `NetAudio-API-Version: 2` with every request. A netaudio that doesn't offer version 2 answers 406, and Virgil warns of that in particular.
+- **The interface:** every few seconds, Virgil asks netaudio which interface it watches (`GET /dante-interface`). If it isn't the PTP interface, Virgil sets it (`PUT /dante-interface`), and netaudio restarts its services on that interface. netaudio keeps the choice in its own preferences, and waits for an address by itself. If its interface is fixed by its `--interface` option, Virgil leaves it, and warns.
+- **Readiness:** `dante-virgil.service` is ordered after `brcook-netaudio.service`, and Virgil keeps trying until the socket answers.
 
 netaudio sees every Dante device it can reach, which includes devices on the far side of the link. Every five seconds, Virgil reads netaudio's list of devices and keeps only the ones [Watching PTP](#watching-ptp) has heard on the PTP interface — this Virgil's local Dante devices. For each of those, it also reads netaudio's diagnostics: every receive flow's latency history, and its late-packet count.
 
@@ -817,15 +818,16 @@ sudo ./install.sh
 `install.sh` does the following:
 
 1. installs the Debian packages Virgil needs, skipping `apt` entirely when nothing is missing (and adding `pci.ids` if it can);
-2. creates the `dante-virgil` user, with permission to read the system journal (where phc2sys's reports appear), and the `dante-virgil-netaudio` user for netaudio's daemon;
+2. creates the `dante-virgil` user, with permission to read the system journal (where phc2sys's reports appear), and adds it to group `brcook-netaudio` when brcook-netaudio is installed;
 3. checks that `requirements.txt` matches `pyproject.toml` and `uv.lock`, refusing to go on if it doesn't, then builds the Python environment from `requirements.txt`, and builds Virgil with the build tools in `build-requirements.txt`;
 4. installs the systemd units, a tmpfiles entry, the polkit rule, and an AppArmor addition that lets chrony read Virgil's configuration and the group's NTP keys;
 5. masks Debian's own `chrony.service`;
 6. generates the Virgil ID and certificate, if they don't exist yet;
-7. links `virgilctl` and `netaudio` into `/usr/local/bin`; and
-8. starts `virgild`.
+7. links `virgilctl` into `/usr/local/bin`;
+8. stops the netaudio Virgil ran before 2.2, and moves its history into brcook-netaudio's state folder (once, while brcook-netaudio has none of its own); and
+9. starts `virgild`.
 
-Running it again from a newer copy of the repository updates Virgil, keeping its configuration, ID and certificate. It only restarts `virgild` itself and not the timing services; updating Virgil therefore doesn't disturb any Dante devices. When the Python environment is rebuilt, it also restarts netaudio; that only pauses monitoring and alerts for a few seconds. `uninstall.sh` reverses the installation, keeping the configuration and the saved logs and history (`/var/lib/dante-virgil`); `--purge` removes those too, as `apt purge` does for the package.
+Running it again from a newer copy of the repository updates Virgil, keeping its configuration, ID and certificate. It only restarts `virgild` itself and not the timing services; updating Virgil therefore doesn't disturb any Dante devices. `uninstall.sh` reverses the installation, keeping the configuration and the saved logs and history (`/var/lib/dante-virgil`); `--purge` removes those too, as `apt purge` does for the package.
 
 ### Packages
 
@@ -836,14 +838,14 @@ Releases are built by GitHub Actions when a version is tagged, and only if the t
 The package serves the same function as `install.sh`, with three differences:
 
 - Virgil's Python dependencies come with it;
-- Debian's packages come from `apt` (chrony, linuxptp, and so on); and
+- Debian's packages come from `apt` (chrony, linuxptp, and so on), and brcook-netaudio is a dependency: install both files in one `apt install`; and
 - The systemd units, tmpfiles entry and polkit rule go to the correct Debian locations (`/usr/lib` and `/usr/share`, `/usr/bin`).
 
-As with `install.sh`, installing or upgrading the package only restarts `virgild` (and netaudio, when the Python environment is rebuilt). Removing it stops Virgil, keeping the configuration; purging it removes everything, including the `dante-virgil` and `dante-virgil-netaudio` users.
+As with `install.sh`, installing or upgrading the package only restarts `virgild`. Removing it stops Virgil, keeping the configuration; purging it removes everything, including the `dante-virgil` user, and the user and history of the netaudio Virgil ran before 2.2.
 
 Installing the package over a git installation removes `install.sh`'s copies in `/usr/local` (which would otherwise take precedence), and keeps the configuration, ID and certificate.
 
-For Clock Boxes without internet access, each release also has an offline bundle.
+For Clock Boxes without internet access, each release also has an offline bundle. It includes brcook-netaudio's package, at the version named in `packaging/netaudio-version`, checked against that netaudio release's `SHA256SUMS`.
 
 ### Checking for Updates
 

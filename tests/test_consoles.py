@@ -38,7 +38,7 @@ class FakeNetaudio:
         self.devices = devices
         self.changes = []
         self.versions = []  # the NetAudio-API-Version header of each request
-        self.offers = "1"  # the API version this netaudio offers
+        self.offers = "2"  # the API version this netaudio offers
 
     def app(self):
         @web.middleware
@@ -82,7 +82,7 @@ async def _with_fake(fake, scenario):
     await site.start()
     port = site._server.sockets[0].getsockname()[1]
     try:
-        return await scenario(NetaudioClient(f"http://127.0.0.1:{port}"))
+        return await scenario(NetaudioClient(f"http://127.0.0.1:{port}", socket=None))
     finally:
         await runner.cleanup()
 
@@ -398,21 +398,50 @@ def test_every_request_asks_for_api_version_1():
 
     consoles = asyncio.run(_with_fake(fake, scenario))
     assert consoles.reachable is True and consoles.api_refused is False
-    assert fake.versions and set(fake.versions) == {"1"}
+    assert fake.versions and set(fake.versions) == {"2"}
 
 
-def test_a_netaudio_without_api_version_1():
+def test_a_netaudio_without_api_version_2():
     """It answers 406: Virgil warns of that in particular, and recovers once netaudio is updated."""
     fake = FakeNetaudio(_devices())
-    fake.offers = "2"
+    fake.offers = "1"
 
     async def scenario(client):
         consoles = Consoles(client, lambda: {}, lambda: {})
         await consoles.poll()
         refused = (consoles.reachable, consoles.api_refused, consoles.summaries())
-        fake.offers = "1"
+        fake.offers = "2"
         await consoles.poll()
         return refused, (consoles.reachable, consoles.api_refused)
 
     refused, updated = asyncio.run(_with_fake(fake, scenario))
     assert refused == (False, True, []) and updated == (True, False)
+
+
+def test_the_client_talks_to_netaudio_on_its_socket(tmp_path):
+    from aiohttp import web
+
+    seen = []
+
+    async def handler(request):
+        seen.append((request.method, request.path, request.headers.get("NetAudio-API-Version")))
+        if request.path == "/dante-interface" and request.method == "PUT":
+            return web.json_response({"name": (await request.json())["name"], "restarting": True}, status=202)
+        return web.json_response({"name": "enp2s0.20", "state": "watching", "address": "192.168.20.253"})
+
+    async def scenario():
+        app = web.Application()
+        app.router.add_route("*", "/{tail:.*}", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        socket = str(tmp_path / "api.sock")
+        await web.UnixSite(runner, socket).start()
+        try:
+            client = NetaudioClient(socket=socket)
+            return await client.dante_interface(), await client.set_dante_interface("enp2s0.20")
+        finally:
+            await runner.cleanup()
+
+    current, changed = asyncio.run(scenario())
+    assert current["state"] == "watching" and changed == {"name": "enp2s0.20", "restarting": True}
+    assert seen == [("GET", "/dante-interface", "2"), ("PUT", "/dante-interface", "2")]
