@@ -462,7 +462,13 @@ function showPage() {
   const settings = onSettings();
   document.getElementById("main-page").hidden = settings;
   document.getElementById("settings-page").hidden = !settings;
-  document.getElementById("settings-link").hidden = settings || !showControls || !!replaying;
+  // On the Settings page, the Settings button goes back, as Back does.
+  const link = document.getElementById("settings-link");
+  link.hidden = !showControls || !!replaying;
+  link.setAttribute("href", settings ? "#" : "#settings");
+  link.title = settings ? "Back to the main page" : "";
+  if (settings) link.setAttribute("aria-current", "page");
+  else link.removeAttribute("aria-current");
 }
 
 function renderSettings() {
