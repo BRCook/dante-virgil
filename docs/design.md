@@ -841,7 +841,7 @@ sudo ./install.sh
 5. masks Debian's own `chrony.service`;
 6. generates the Virgil ID and certificate, if they don't exist yet;
 7. links `virgilctl` into `/usr/local/bin`;
-8. stops the netaudio Virgil ran before 2.2, and moves its history into brcook-netaudio's state folder (once, while brcook-netaudio has none of its own); and
+8. stops the netaudio Virgil ran before 2.2, and moves its history into brcook-netaudio's (see [netaudio](#netaudio)); and
 9. starts `virgild`.
 
 Running it again from a newer copy of the repository updates Virgil, keeping its configuration, ID and certificate. It only restarts `virgild` itself and not the timing services; updating Virgil therefore doesn't disturb any Dante devices. `uninstall.sh` reverses the installation, keeping the configuration and the saved logs and history (`/var/lib/dante-virgil`); `--purge` removes those too, as `apt purge` does for the package.
