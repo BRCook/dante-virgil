@@ -36,6 +36,9 @@
   --focus: #6ea2ff;
 }
 :root[data-theme="light"] { color-scheme: light; }
+/* Virgil's page has no frames of its own. Password managers and other extensions add theirs, with a transparent,
+   light document: a frame in another colour scheme from its document gets an opaque white backdrop. */
+iframe { color-scheme: light; }
 
 * { box-sizing: border-box; }
 html { background: var(--bg); color: var(--ink); }
