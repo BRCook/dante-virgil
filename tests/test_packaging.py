@@ -165,17 +165,101 @@ def test_purging_removes_virgils_backups_but_never_an_interface_setup():
         assert "{N;N;d}" not in text and "/etc/network/interfaces$" not in text, script.name  # no interface setup removed
 
 
-def test_moving_netaudios_history_is_guarded_in_both_installers():
-    """Root copies files out of a folder the old netaudio user owns: only with that netaudio stopped, no symlink on
-    the way, symlinks inside copied as symlinks, and only while brcook-netaudio has no history of its own."""
-    for script in (PACKAGING.parent / "install.sh", PACKAGING / "debian" / "postinst"):
+def _move_function(script: Path) -> str:
+    text = script.read_text()
+    start = text.index("# netaudio's history from Virgil's own netaudio")
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+def test_both_installers_move_netaudios_history_the_same_way():
+    """The same function in both, run after the old netaudio is stopped and before virgild restarts."""
+    scripts = (PACKAGING.parent / "install.sh", PACKAGING / "debian" / "postinst")
+    assert _move_function(scripts[0]) == _move_function(scripts[1])
+    for script in scripts:
         text = script.read_text()
-        block = text[text.index("if getent group brcook-netaudio"):]
-        block = block[:block.index("\nfi\n") + 4]
-        assert text.index("systemctl disable --now dante-virgil-netaudio.service") < text.index(block), script.name
-        assert '-L "$path"' in block and "/var/lib/brcook-netaudio/event_journal.sqlite" in block, script.name
-        assert 'cp -a "$' in block and "chown -R -h brcook-netaudio:brcook-netaudio" in block, script.name
-        assert text.index("Moving netaudio's history") < text.index("restart dante-virgil.service"), script.name
+        call = text.index('move_netaudio_history "$OLD_NETAUDIO_STATE" /var/lib/brcook-netaudio')
+        assert text.index("systemctl disable --now dante-virgil-netaudio.service") < call, script.name
+        assert call < text.index("restart dante-virgil.service"), script.name
+
+
+def _run_move(tmp_path, shell, *, old_stat=False):
+    """Run the move function with stand-ins for systemctl and chown, and for stat's birth time when old_stat."""
+    import subprocess
+
+    tools = tmp_path / "tools"
+    tools.mkdir(exist_ok=True)
+    for name in ("systemctl", "chown"):
+        (tools / name).write_text("#!/bin/sh\nexit 0\n")
+        (tools / name).chmod(0o755)
+    if old_stat:  # a filesystem without birth times
+        (tools / "stat").write_text('#!/bin/sh\n[ "$2" = "%W" ] && { echo 0; exit 0; }\nexec /usr/bin/stat "$@"\n')
+        (tools / "stat").chmod(0o755)
+    script = _move_function(PACKAGING.parent / "install.sh") + 'move_netaudio_history "$1" "$2"\n'
+    env = {"PATH": f"{tools}:/usr/bin:/bin"}
+    return subprocess.run([shell, "-c", script, "move", str(tmp_path / "old"), str(tmp_path / "new")],
+                          env=env, capture_output=True, text=True, check=True).stdout
+
+
+def _histories(tmp_path):
+    old = tmp_path / "old" / ".local" / "share" / "netaudio"
+    old.mkdir(parents=True)
+    (old / "event_journal.sqlite").write_text("virgil's")
+    (old / "preferences.json").write_text("{}")
+    new = tmp_path / "new"
+    new.mkdir()
+    return old, new
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_virgils_history_replaces_a_new_one(tmp_path, shell):
+    old, new = _histories(tmp_path)
+    for name in ("event_journal.sqlite", "event_journal.sqlite-wal", "event_journal.sqlite.lock"):
+        (new / name).write_text("brcook's")
+    (new / "web-assets").mkdir()
+    out = _run_move(tmp_path, shell)
+    assert "Moving netaudio's history" in out
+    assert (new / "event_journal.sqlite").read_text() == "virgil's" and (new / "preferences.json").exists()
+    aside = next(new.glob("before-virgil.*"))
+    assert sorted(path.name for path in aside.iterdir()) == ["event_journal.sqlite", "event_journal.sqlite-wal"]
+    assert (new / "event_journal.sqlite.lock").exists() and (new / "web-assets").is_dir()
+    assert not old.exists() and old.with_name("netaudio.moved").is_dir()
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_virgils_history_moves_into_an_empty_one(tmp_path, shell):
+    old, new = _histories(tmp_path)
+    _run_move(tmp_path, shell)
+    assert (new / "event_journal.sqlite").read_text() == "virgil's" and not list(new.glob("before-virgil.*"))
+
+
+def test_an_hour_old_history_stays(tmp_path):
+    import os
+    import time
+
+    old, new = _histories(tmp_path)
+    (new / "event_journal.sqlite").write_text("brcook's")
+    (new / "event_journal.sqlite.lock").write_text("")
+    hours_ago = time.time() - 7200
+    os.utime(new / "event_journal.sqlite.lock", (hours_ago, hours_ago))
+    assert _run_move(tmp_path, "sh", old_stat=True) == ""
+    assert (new / "event_journal.sqlite").read_text() == "brcook's" and old.is_dir()
+
+
+def test_a_history_of_unknown_age_stays(tmp_path):
+    old, new = _histories(tmp_path)
+    (new / "event_journal.sqlite").write_text("brcook's")  # no birth time and no lock file
+    assert _run_move(tmp_path, "sh", old_stat=True) == ""
+    assert (new / "event_journal.sqlite").read_text() == "brcook's" and old.is_dir()
+
+
+@pytest.mark.parametrize("linked", [".local", ".local/share/netaudio"])
+def test_nothing_moves_through_a_symlink(tmp_path, linked):
+    old, new = _histories(tmp_path)
+    real = tmp_path / "real"
+    (tmp_path / "old" / linked).rename(real)
+    (tmp_path / "old" / linked).symlink_to(real)
+    assert _run_move(tmp_path, "sh") == ""
+    assert not (new / "event_journal.sqlite").exists()
 
 
 def test_virgil_root_needs_nothing_but_the_standard_library(tmp_path):

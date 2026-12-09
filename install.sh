@@ -180,25 +180,47 @@ fi
 runuser -u "$SERVICE_USER" -- "$VENV/bin/virgilctl" tls init
 
 say "Connecting to brcook-netaudio"
-# Virgil reaches netaudio's socket as a member of its group. netaudio's history from Virgil's own netaudio (2.0 to
-# 2.1) moves across once, while the shared service has none of its own. That netaudio is stopped above, so nothing
-# runs as its user, and copying with -a keeps any symlink a symlink.
+# netaudio's history from Virgil's own netaudio (2.0 to 2.1), under $1, moves to brcook-netaudio's folder, $2.
+# brcook-netaudio starts as soon as it's installed, with a history of its own. Virgil's replaces one under an hour
+# old, which this upgrade made; the files it replaces go to a before-virgil folder beside them. An older history
+# stays, and so does Virgil's, where it is. Root works here in folders other users own: the old netaudio is already
+# stopped, nothing is followed through a symlink, and copying with -a keeps any symlink a symlink.
+move_netaudio_history() {
+    old_history="$1/.local/share/netaudio"
+    for path in "$1" "$1/.local" "$1/.local/share" "$old_history" "$2"; do
+        if [ -L "$path" ]; then return 0; fi
+    done
+    if [ ! -d "$old_history" ] || [ ! -d "$2" ]; then return 0; fi
+    journal="$2/event_journal.sqlite"
+    if [ -e "$journal" ] || [ -L "$journal" ]; then
+        # When brcook-netaudio's history began: the journal's birth time, or its lock file's last change.
+        born=$(stat -c %W "$journal" 2>/dev/null || echo 0)
+        case "$born" in ''|*[!0-9]*|0) born=$(stat -c %Y "$journal.lock" 2>/dev/null || echo 0) ;; esac
+        case "$born" in ''|*[!0-9]*) born=0 ;; esac
+        if [ "$born" -eq 0 ] || [ $(( $(date +%s) - born )) -ge 3600 ]; then return 0; fi
+    fi
+    echo "Moving netaudio's history to brcook-netaudio"
+    if [ -d /run/systemd/system ]; then systemctl stop brcook-netaudio.service; fi
+    aside=""
+    for entry in "$2"/* "$2"/.[!.]*; do
+        if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+        name=${entry##*/}
+        base=${name%-wal}; base=${base%-shm}; base=${base%-journal}
+        if [ -e "$old_history/$base" ] || [ -L "$old_history/$base" ]; then
+            if [ -z "$aside" ]; then aside=$(mktemp -d "$2/before-virgil.XXXXXX"); fi
+            mv "$entry" "$aside/"
+        fi
+    done
+    cp -a "$old_history/." "$2/"
+    chown -R -h brcook-netaudio:brcook-netaudio "$2"
+    mv "$old_history" "$old_history.moved"
+    if [ -n "$aside" ]; then echo "brcook-netaudio's history from before the move is in $aside"; fi
+    if [ -d /run/systemd/system ]; then systemctl start brcook-netaudio.service; fi
+}
+# Virgil reaches netaudio's socket as a member of its group.
 if getent group brcook-netaudio >/dev/null; then
     usermod -a -G brcook-netaudio "$SERVICE_USER"
-    HISTORY="$OLD_NETAUDIO_STATE/.local/share/netaudio"
-    LINKED=""
-    for path in "$OLD_NETAUDIO_STATE" "$OLD_NETAUDIO_STATE/.local" "$OLD_NETAUDIO_STATE/.local/share" "$HISTORY"; do
-        [[ -L "$path" ]] && LINKED="$path"
-    done
-    if [[ -d "$HISTORY" && -z "$LINKED" && -d /var/lib/brcook-netaudio && \
-            ! -e /var/lib/brcook-netaudio/event_journal.sqlite ]]; then
-        say "Moving netaudio's history to brcook-netaudio"
-        systemctl stop brcook-netaudio.service
-        cp -a "$HISTORY/." /var/lib/brcook-netaudio/
-        chown -R -h brcook-netaudio:brcook-netaudio /var/lib/brcook-netaudio
-        mv "$HISTORY" "$HISTORY.moved"
-        systemctl start brcook-netaudio.service
-    fi
+    move_netaudio_history "$OLD_NETAUDIO_STATE" /var/lib/brcook-netaudio
 else
     echo "brcook-netaudio isn't installed. Virgil serves PTP without it, but monitors no Dante devices until it's"
     echo "installed: https://github.com/BRCook/netaudio/releases"
