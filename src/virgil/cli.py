@@ -834,6 +834,11 @@ def _update_lines(status: dict) -> list[str]:
     found = status.get("updates") or {}
     if found.get("available"):
         lines.append(f"Virgil {found['latest']} is available (this is {found.get('running')}): {found.get('url')}")
+    netaudio = (status.get("netaudio") or {}).get("updates") or {}
+    if netaudio.get("available"):
+        notes = f": {netaudio['url']}" if netaudio.get("url") else ""
+        lines.append(f"netaudio {netaudio['latest']} is available (this is {netaudio.get('running')}){notes}")
+        lines.append(f"  Upgrade it with: {netaudio.get('upgrade') or 'sudo brcook-netaudio upgrade'}")
     for member in (status.get("group") or {}).get("members", []):
         if member.get("version") and status.get("version") and member["version"] != status["version"]:
             lines.append(f"{member['name']} runs Virgil {member['version']}, and this Virgil {status['version']}")

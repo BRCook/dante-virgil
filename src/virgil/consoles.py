@@ -299,12 +299,15 @@ class NetaudioClient:
             async with session.request(method, self.base_url + path, json=body, headers=headers) as reply:
                 if reply.status == 406:
                     raise NetaudioAPIRefused(f"netaudio doesn't offer API version {API_VERSION}")
-                data = await reply.json(content_type=None)
                 if reply.status not in (200, 202):
+                    try:
+                        data = await reply.json(content_type=None)
+                    except ValueError:
+                        data = None  # an error page in plain text, such as aiohttp's 404
                     message = data.get("error") if isinstance(data, dict) else None
                     raise aiohttp.ClientResponseError(reply.request_info, (), status=reply.status,
                                                       message=str(message or reply.status))
-                return data
+                return await reply.json(content_type=None)
 
     async def devices(self) -> Any:
         return await self._request("GET", "/devices")
@@ -330,6 +333,16 @@ class NetaudioClient:
     async def set_dante_interface(self, name: str) -> Any:
         """Have netaudio watch an interface. It restarts its services, and answers 202."""
         return await self._request("PUT", "/dante-interface", {"name": name})
+
+    async def updates(self) -> Any:
+        """Whether a newer netaudio release is available, from netaudio's daily check of GitHub. None from a
+        netaudio without /updates."""
+        try:
+            return await self._request("GET", "/updates")
+        except aiohttp.ClientResponseError as error:
+            if error.status == 404:
+                return None
+            raise
 
 
 @dataclass

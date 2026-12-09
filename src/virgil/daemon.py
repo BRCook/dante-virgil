@@ -161,6 +161,13 @@ LOG_SEND_TIMEOUT = 1800.0
 NETAUDIO_INSTALLED = Path("/opt/brcook-netaudio")
 # How long after asking netaudio to watch an interface Virgil asks again, if it still hasn't.
 NETAUDIO_INTERFACE_RETRY = 60.0
+# How often Virgil reads netaudio's update check (GET /updates), and how soon it asks again while netaudio hasn't
+# checked yet or couldn't be asked. netaudio answers from its last daily check: asking costs no request to GitHub.
+NETAUDIO_UPDATES_EVERY = 600.0
+NETAUDIO_UPDATES_SOON = 90.0
+# Where netaudio's release notes are. A link anywhere else isn't shown.
+NETAUDIO_RELEASES = "https://github.com/BRCook/netaudio/releases/"
+NETAUDIO_UPGRADE = "sudo brcook-netaudio upgrade"
 DHCP_NAMES_UNIT = "dante-virgil-dhcpnames.service"
 DHCP_NAMES_REQUEST = Path("/run/dante-virgil/dhcp-names.json")
 # Virgil's network choices, readable by every program on the box (see Daemon.publish_network).
@@ -169,6 +176,23 @@ NETWORK_FILE_VERSION = 1
 AWAKE_UNIT = "dante-virgil-awake.service"
 # How often Virgil checks whether Headhunter runs on the box (see Daemon.watch_headhunter).
 HEADHUNTER_CHECK_INTERVAL = 10.0
+
+
+def netaudio_updates(reported: object) -> dict | None:
+    """netaudio's update check (GET /updates) as the web UI and virgilctl show it: known keys, sensible values."""
+    if not isinstance(reported, dict):
+        return None
+
+    def text(key: str, limit: int = 200) -> str | None:
+        value = reported.get(key)
+        return value[:limit] if isinstance(value, str) else None
+
+    url = text("url", 300)
+    latest = text("latest", 32)
+    available = reported.get("available") is True and latest is not None
+    return {"enabled": reported.get("enabled") is not False, "running": text("running", 32), "latest": latest,
+            "url": url if url and url.startswith(NETAUDIO_RELEASES) else None, "available": available,
+            "checked": text("checked", 40), "error": text("error"), "upgrade": NETAUDIO_UPGRADE}
 
 
 @dataclass
@@ -224,6 +248,8 @@ class Daemon:
     netaudio_dante: dict | None = field(default=None, init=False)
     # When Virgil last asked netaudio to watch the PTP interface (monotonic), and which interface it asked for.
     netaudio_asked: tuple[str, float] | None = field(default=None, init=False)
+    # netaudio's update check as it last reported it (GET /updates), or None.
+    netaudio_updates: dict | None = field(default=None, init=False)
     # Where Headhunter's page is ({"port", "https"}), while headhunter.service runs on this box.
     headhunter_page: dict | None = field(default=None, init=False)
     clock: dict | None = field(default=None, init=False)
@@ -1797,6 +1823,31 @@ class Daemon:
             return
         log.info("Asked netaudio to watch %s, instead of %s", interface, current or "every interface")
 
+    async def check_netaudio_updates(self) -> bool:
+        """Read netaudio's update check. True when it has an answer from GitHub, or never will have one."""
+        client = self.consoles.client if self.consoles is not None else None
+        if client is None or not hasattr(client, "updates"):
+            return True
+        try:
+            reported = await client.updates()
+        except (aiohttp.ClientError, OSError, TimeoutError, ValueError):
+            return False  # netaudio is restarting, perhaps after an upgrade
+        before = (self.netaudio_updates or {}).get("available")
+        self.netaudio_updates = netaudio_updates(reported)
+        found = self.netaudio_updates or {}
+        if found.get("available") and not before:
+            log.info("netaudio %s is available. Upgrade with: %s", found.get("latest"), NETAUDIO_UPGRADE)
+        return reported is None or found.get("enabled") is False or found.get("checked") is not None
+
+    async def watch_netaudio_updates(self) -> None:
+        while True:
+            try:
+                answered = await self.check_netaudio_updates()
+            except Exception:
+                log.exception("Couldn't read netaudio's update check")
+                answered = False
+            await asyncio.sleep(NETAUDIO_UPDATES_EVERY if answered else NETAUDIO_UPDATES_SOON)
+
     def netaudio_interface_state(self) -> dict | None:
         """netaudio's Dante interface, for the web UI and virgilctl."""
         reported = self.netaudio_dante
@@ -2435,6 +2486,7 @@ class Daemon:
                     "api_refused": self.consoles.api_refused,
                     "ui_port": NETAUDIO_PROXY_PORT if self.netaudio_installed else None,
                     "dante_interface": self.netaudio_interface_state(),
+                    "updates": self.netaudio_updates,
                 },
                 "dante_devices": self.consoles.summaries() if self.consoles else [],
                 # Where Headhunter's page is, while it runs on this box.
@@ -2875,7 +2927,7 @@ async def serve(daemon: Daemon, host: str) -> None:
             daemon.tidy_ptp(), daemon.watch_consoles(), daemon.watch_clock(), daemon.watch_trim(),
             daemon.watch_alerts(), daemon.watch_graphs(Pinger(daemon.on_ping), daemon.dante_pinger()), daemon.watch_ptpv1(),
             daemon.watch_membership(), daemon.watch_updates(), daemon.watch_features(),
-            daemon.watch_recording_members(), daemon.watch_headhunter()]
+            daemon.watch_recording_members(), daemon.watch_headhunter(), daemon.watch_netaudio_updates()]
     if daemon.timing is not None:
         jobs.append(daemon.timing.run())
     tasks = [asyncio.create_task(job) for job in jobs]

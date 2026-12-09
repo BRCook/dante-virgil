@@ -742,7 +742,7 @@ Headhunter can publish where its page is in `/run/headhunter-public/web.json`, r
 }
 ```
 
-Without that file, Virgil uses Headhunter's defaults: HTTPS on port 8048.
+Virgil reads the file only while `headhunter.service` is active. Without the file, Virgil uses Headhunter's defaults: HTTPS on port 8048.
 
 ### Switches and PTP
 
@@ -868,6 +868,8 @@ For Clock Boxes without internet access, each release also has an offline bundle
 Once a day, while the `check_updates` setting is on (as it is by default), `virgild` asks GitHub for Virgil's latest release. It also checks a minute after starting, and as soon as the setting is turned back on. If a new release is available, Virgil will alert you. Virgil never installs an update by itself; as a critical piece of production infrastructure, Virgil should only be updated by a person.
 
 `sudo virgilctl upgrade` installs the newest release on the Clock Box it runs on. It only installs this project's latest release (if it's newer than the version running). The download is checked against the release's `SHA256SUMS`. It refuses while a logging session is running, as an update would break the log. Like installing by hand, it restarts `virgild` but not the timing services, and audio isn't interrupted. Each Clock Box in a group must be upgraded separately.
+
+netaudio checks for its own updates, once a day, while its `check_updates` setting is on. Virgil reads the result from netaudio every 10 minutes. While a newer netaudio is available, **Software** on the Settings page and `virgilctl status` show its version, a link to its release notes, and the command that installs it: `sudo brcook-netaudio upgrade`. Upgrading netaudio restarts netaudio, but neither `virgild` nor the timing services.
 
 ## Testing
 

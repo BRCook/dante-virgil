@@ -723,6 +723,14 @@ function softwareSection(can) {
     parts.push(el("p", { class: "update" }, el("strong", {}, `Virgil ${found.latest} is available. `),
       el("a", { href: found.url, target: "_blank", rel: "noopener noreferrer" }, "Release notes")));
   }
+  // netaudio's own check, read from brcook-netaudio (GET /updates). It's upgraded on its own, with its own command.
+  const netaudio = (status.netaudio || {}).updates;
+  if (netaudio && netaudio.running && netaudio.running !== "unknown") parts.push(el("p", {}, `netaudio ${netaudio.running}`));
+  if (showControls && netaudio && netaudio.available) {
+    parts.push(el("p", { class: "update" }, el("strong", {}, `netaudio ${netaudio.latest} is available. `),
+      netaudio.url ? el("a", { href: netaudio.url, target: "_blank", rel: "noopener noreferrer" }, "Release notes") : null));
+    parts.push(el("p", { class: "hint" }, "Upgrade it on this Virgil with ", el("code", {}, netaudio.upgrade), "."));
+  }
   for (const member of ((status.group || {}).members || [])) {
     if (member.version && member.version !== status.version) {
       parts.push(el("p", { class: "hint" }, `${member.name} runs Virgil ${member.version}.`));
