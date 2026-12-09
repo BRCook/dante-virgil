@@ -728,6 +728,22 @@ Virgil publishes its network choices in `/run/dante-virgil-public/network.json`,
 
 `virgild` rewrites the file whenever one of these changes, and removes it when it stops (other than to restart). After a crash or a power cut an old copy can remain: trust the file only while `dante-virgil.service` is active. A new `version` means a change that older readers can't handle; new keys alone don't change it.
 
+### Headhunter
+
+When [Headhunter](https://github.com/BRCook/wing-headhunter) runs on the same box (`headhunter.service` is active), the main page has an **Open Headhunter** button. Each Virgil's card shows **HH** beside its name while Headhunter runs on that Virgil's box; it opens that Headhunter's page at the Virgil's management address. Each Virgil checks every 10 seconds and tells the others in its heartbeats.
+
+Headhunter can publish where its page is in `/run/headhunter-public/web.json`, readable by every program on the box:
+
+```json
+{
+  "version": 1,
+  "port": 8048,
+  "https": true
+}
+```
+
+Without that file, Virgil uses Headhunter's defaults: HTTPS on port 8048.
+
 ### Switches and PTP
 
 Your network must prevent PTP from crossing the wireless bridge, but everything else should go through. That means blocking `224.0.1.129` (and `224.0.0.107`, if anything uses PTP's peer-delay mechanism).

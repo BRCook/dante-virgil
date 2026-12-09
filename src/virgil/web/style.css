@@ -139,6 +139,9 @@ h1 { margin: 0; font-size: 1.9rem; line-height: 1.15; font-weight: 700; letter-s
 .badge.lit { background: var(--ok); border-color: var(--ok); color: #fff; }
 .badge.outline { border-color: var(--amber); color: var(--amber); }
 .badge.dim { opacity: 0.55; }
+.badge.hh { margin-left: 0.4rem; vertical-align: middle; color: var(--ink); text-decoration: none; }
+a.badge.hh { cursor: pointer; }
+a.badge.hh:hover { border-color: var(--ink); }
 .node-head { display: flex; align-items: flex-start; gap: 0.5rem; }
 .node-head .address-badge { margin-left: auto; flex-shrink: 0; }
 .address-badge {

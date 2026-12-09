@@ -30,7 +30,7 @@ from aiohttp import web
 
 from virgil import __version__
 from virgil import config as config_file
-from virgil import autotrim, clocks, discovery, features, ntpauth, ptpwatch, roles, tls, updates
+from virgil import autotrim, clocks, discovery, features, headhunter, ntpauth, ptpwatch, roles, tls, updates
 from virgil.alerts import EVENTS_PATH, Alerts
 from virgil.events import EventLog
 from virgil.graphs import KEEP_SECONDS, WORST, Recorder, jitter
@@ -167,6 +167,8 @@ DHCP_NAMES_REQUEST = Path("/run/dante-virgil/dhcp-names.json")
 NETWORK_FILE = Path("/run/dante-virgil-public/network.json")
 NETWORK_FILE_VERSION = 1
 AWAKE_UNIT = "dante-virgil-awake.service"
+# How often Virgil checks whether Headhunter runs on the box (see Daemon.watch_headhunter).
+HEADHUNTER_CHECK_INTERVAL = 10.0
 
 
 @dataclass
@@ -222,6 +224,8 @@ class Daemon:
     netaudio_dante: dict | None = field(default=None, init=False)
     # When Virgil last asked netaudio to watch the PTP interface (monotonic), and which interface it asked for.
     netaudio_asked: tuple[str, float] | None = field(default=None, init=False)
+    # Where Headhunter's page is ({"port", "https"}), while headhunter.service runs on this box.
+    headhunter_page: dict | None = field(default=None, init=False)
     clock: dict | None = field(default=None, init=False)
     # netaudio's UI: its app, and where it's listening (address to site).
     alerts: Alerts | None = field(default=None, init=False)
@@ -515,7 +519,8 @@ class Daemon:
                          self.serving(), self.local_device_settings(),
                          membership.digest(self.config.group) if self.config.group else None,
                          shared.snapshot(self.config) if self.config.group else None,
-                         self.ptp_addresses[0] if self.config.ptp_interface and self.ptp_addresses else None)
+                         self.ptp_addresses[0] if self.config.ptp_interface and self.ptp_addresses else None,
+                         self.headhunter_page)
 
     # Graphs
 
@@ -643,6 +648,28 @@ class Daemon:
     def wake_update_check(self) -> None:
         """Check now, rather than waiting for tomorrow's check (when the setting is turned back on)."""
         self._update_wake.set()
+
+    async def check_headhunter(self, active=None) -> None:
+        """Note whether Headhunter runs on this box, and where its page is (see virgil.headhunter)."""
+        if active is None:
+            def active() -> bool:
+                return roles.Systemd().is_active(headhunter.SERVICE)
+        found = await asyncio.to_thread(headhunter.page, active)
+        if found == self.headhunter_page:
+            return
+        if found is None:
+            log.info("Headhunter has stopped")
+        else:
+            log.info("Headhunter is running, its page on port %d", found["port"])
+        self.headhunter_page = found
+
+    async def watch_headhunter(self) -> None:
+        while True:
+            try:
+                await self.check_headhunter()
+            except Exception:
+                log.exception("Couldn't check for Headhunter")
+            await asyncio.sleep(HEADHUNTER_CHECK_INTERVAL)
 
     async def watch_updates(self, first: float = updates.FIRST_CHECK, every: float = updates.CHECK_EVERY) -> None:
         """Once a day, while check_updates is on: is there a newer Virgil? Nothing is ever installed."""
@@ -2326,6 +2353,7 @@ class Daemon:
                     "recording": beat.recording if beat else None,
                     "serving": beat.serving if beat else None,
                     "device_settings": beat.device_settings if beat else {},
+                    "headhunter": beat.headhunter if beat else None,
                 }
             )
         others = [
@@ -2409,6 +2437,8 @@ class Daemon:
                     "dante_interface": self.netaudio_interface_state(),
                 },
                 "dante_devices": self.consoles.summaries() if self.consoles else [],
+                # Where Headhunter's page is, while it runs on this box.
+                "headhunter": self.headhunter_page,
                 "device_settings": {
                     mac: {"native_ptpv2": d.native_ptpv2, "aes67": d.aes67} for mac, d in self.config.devices.items()
                 },
@@ -2845,7 +2875,7 @@ async def serve(daemon: Daemon, host: str) -> None:
             daemon.tidy_ptp(), daemon.watch_consoles(), daemon.watch_clock(), daemon.watch_trim(),
             daemon.watch_alerts(), daemon.watch_graphs(Pinger(daemon.on_ping), daemon.dante_pinger()), daemon.watch_ptpv1(),
             daemon.watch_membership(), daemon.watch_updates(), daemon.watch_features(),
-            daemon.watch_recording_members()]
+            daemon.watch_recording_members(), daemon.watch_headhunter()]
     if daemon.timing is not None:
         jobs.append(daemon.timing.run())
     tasks = [asyncio.create_task(job) for job in jobs]

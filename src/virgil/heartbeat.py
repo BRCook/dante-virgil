@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from virgil.election import PeerView, State
+from virgil.headhunter import valid_page
 
 HEARTBEAT_PATH = "/group/v1/heartbeat"
 VIRGIL_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -87,6 +88,8 @@ class Heartbeat:
     shared_settings: dict | None = None
     # Its PTP interface's address, for members to ping across the Dante network.
     ptp_address: str | None = None
+    # Where Headhunter's page is, while Headhunter runs on this Virgil's box (see virgil.headhunter).
+    headhunter: dict[str, Any] | None = None
 
     def encode(self) -> dict[str, Any]:
         return {
@@ -111,6 +114,7 @@ class Heartbeat:
             "members_digest": self.members_digest,
             "shared_settings": self.shared_settings,
             "ptp_address": self.ptp_address,
+            "headhunter": self.headhunter,
         }
 
     def view(self, heard_at: float) -> PeerView:
@@ -209,6 +213,9 @@ def decode(data: Any) -> Heartbeat:
                 raise ValueError
         except ValueError:
             raise HeartbeatError("bad ptp_address") from None
+    headhunter = data.get("headhunter")
+    if headhunter is not None and valid_page(headhunter) != headhunter:
+        raise HeartbeatError("bad headhunter")
     return Heartbeat(
         id=virgil_id,
         name=name,
@@ -231,4 +238,5 @@ def decode(data: Any) -> Heartbeat:
         members_digest=members_digest,
         shared_settings=shared_settings,
         ptp_address=ptp_address,
+        headhunter=headhunter,
     )

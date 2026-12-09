@@ -281,7 +281,7 @@ function virgils() {
   const own = {
     name: status.name, self: true, state: status.state, leader: status.leader, clock: status.clock,
     dante_devices: status.dante_devices, heard_ago: 0, serving: status.serving,
-    addresses: status.addresses, ptp_address: status.ptp_address,
+    addresses: status.addresses, ptp_address: status.ptp_address, headhunter: status.headhunter,
   };
   const members = ((status.group || {}).members || []).map((m) => ({ ...m, self: false }));
   return [own, ...members];
@@ -307,6 +307,23 @@ function addressBadge(v) {
       onclick: () => copyText(ptp) }, `P: ${ptp}`));
   }
   return el("span", { class: "address-badge" }, ...parts);
+}
+
+// Headhunter's page on a host, from where Headhunter says it is: {port, https}.
+function headhunterLink(page, host) {
+  return `${page.https ? "https" : "http"}://${host}:${page.port}/`;
+}
+
+// "HH" beside a Virgil's name while Headhunter runs on its box. It opens that Headhunter's page.
+function headhunterBadge(v) {
+  const page = v.headhunter;
+  if (!page) return null;
+  const host = v.self ? location.hostname : (v.addresses || [])[0];
+  if (replaying || !showControls || !host) {
+    return el("span", { class: "badge hh", title: "Headhunter runs here" }, "HH");
+  }
+  return el("a", { class: "badge hh", href: headhunterLink(page, host), target: "_blank", rel: "noopener noreferrer",
+    title: `Open Headhunter on ${v.name}` }, "HH");
 }
 
 async function copyText(text) {
@@ -339,7 +356,8 @@ function renderChain() {
     }
     const silent = !v.self && (v.heard_ago === null || v.heard_ago > QUIET_AFTER);
     parts.push(el("article", { class: `node${v.state === "leader" ? " leader" : ""}${silent ? " silent" : ""}` },
-      el("div", { class: "node-head" }, el("p", { class: "node-name" }, v.name, v.self ? " (this Virgil)" : ""),
+      el("div", { class: "node-head" },
+        el("p", { class: "node-name" }, v.name, v.self ? " (this Virgil)" : "", headhunterBadge(v)),
         addressBadge(v)),
       el("span", { class: "node-role" }, describeState(v.state, v.leader === status.name ? "this Virgil" : v.leader),
         " ", servingBadges(v.serving)),
@@ -381,6 +399,10 @@ function renderThisVirgil() {
       target: "_blank", rel: "noopener noreferrer",
       title: can ? "netaudio, on this Virgil" : "Log in first: netaudio can change the Dante devices' settings" },
       "Open netaudio"));
+  }
+  if (status.headhunter && !replaying) {
+    actions.append(el("a", { class: "button", href: headhunterLink(status.headhunter, location.hostname),
+      target: "_blank", rel: "noopener noreferrer", title: "Headhunter, on this Virgil" }, "Open Headhunter"));
   }
   if (status.state === "follower") {
     actions.append(el("button", { class: "primary", disabled: !can || !managing,
