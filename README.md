@@ -8,7 +8,7 @@
 
 **Dante over a wireless bridge**
 
-Virgil acts as a local clock master for Dante devices. Installed on a small Debian device, multiple Virgils can be synced together across wireless bridges to create a multi-zone Dante deployment without the issues that arise from trying to sync PTP clocks over a jittery wireless network.
+Virgil acts as a local clock master for Dante devices. Installed on a small Debian device, multiple Virgils can be synced together across wireless links to create a multi-zone Dante deployment without the issues that arise from trying to sync PTP clocks over a jittery wireless network.
 
 [Install](#install) · [Getting started](#getting-started) · [Using Virgil](#using-virgil) · [How it works](#how-it-works) · [Design](docs/design.md) · [wireless-dante](https://github.com/BRCook/wireless-dante)
 
@@ -19,7 +19,7 @@ Virgil acts as a local clock master for Dante devices. Installed on a small Debi
 
 ## What you get
 
-Dante devices agree on the time using PTP, and PTP doesn't survive a wireless bridge: the radio adds far more jitter than PTP can cope with. In [wireless-dante](https://github.com/BRCook/wireless-dante), we solved this with a **Clock Box** on each side of the link, plugged into its side's Dante devices, keeping the two sides in step over NTP (which is far more forgiving) and serving each side's Dante devices their own PTP. It worked, but every Clock Box was configured by hand.
+Dante devices agree on the time using PTP, and PTP doesn't fare well over a wireless connection: the radio adds far more jitter than PTP can cope with. In [wireless-dante](https://github.com/BRCook/wireless-dante), we solved this with a **Clock Box** on each side of the wireless bridge, plugged into its side's Dante devices, keeping the two sides in step over NTP (which is far more forgiving) and serving each side's Dante devices their own PTP. It worked, but every Clock Box was configured by hand.
 
 Virgil does all of that for you. Install it on each Clock Box, put them in a group, and watch the magic happen.
 
@@ -53,9 +53,9 @@ Virgil does all of that for you. Install it on each Clock Box, put them in a gro
           └───────── Dante audio ──────────┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄─────────────────────────────────┘
 ```
 
-One Clock Box is the **leader**, and its clock runs free. The other is a **follower**, and follows the leader over NTP, which (unlike PTP) copes perfectly well with a jittery link once it's filtered properly. Each Clock Box serves PTP to its local Dante devices over a cable. Which Clock Box acts as the "clock leader" doesn't matter, and can change at any time without the Dante devices noticing.
+One Clock Box is the **leader**, and its clock runs free. The other is a **follower**, and follows the leader over NTP, which (unlike PTP) copes perfectly well with a jittery connection once it's filtered properly. Each Clock Box serves PTP to its local Dante devices the old fashioned way (with cables). Which Clock Box acts as the "clock leader" doesn't matter, and can change at any time without the Dante devices noticing.
 
-Virgil itself is never in the timing path, except when it serves PTPv1. chrony, ptp4l and phc2sys do the actual timekeeping; Virgil simply sets them up, starts and stops them, and watches everything. If Virgil crashes, the essential timing services carry on.
+Virgil itself is never in the timing path, except when it serves PTPv1. chrony, ptp4l and phc2sys do the actual timekeeping; Virgil simply sets them up, starts and stops them, and takes logs. If Virgil crashes, the essential timing services are not affected.
 
 The background, and why any of this works, is in [wireless-dante](https://github.com/BRCook/wireless-dante). Everything about how Virgil implements these concepts is in the [design document](docs/design.md).
 
@@ -64,23 +64,23 @@ The background, and why any of this works, is in [wireless-dante](https://github
 | Requirement | Check | Notes |
 |---|---|---|
 | Two Clock Boxes running **Debian 13** (x86_64 or aarch64) | `cat /etc/debian_version` | Any machine will do. Virgil is not heavy. |
-| A NIC with **hardware timestamping**, facing the Dante devices | `ethtool -T enp1s0` shows `hardware-transmit` and a PTP hardware clock | The Intel i226 is tested. A second NIC for management is best rather than mixing Dante and control traffic. |
+| A NIC with **hardware timestamping**, facing the Dante devices | `ethtool -T enp1s0` shows `hardware-transmit` and a PTP hardware clock | A second NIC for management is best rather than mixing Dante and control traffic. |
 | A link that passes Dante, but **blocks PTP** | `sudo tcpdump -ni enp1s0 dst 224.0.1.129` shows nothing from the far side | You must block 224.0.1.129 from crossing the bridge. How you do this is not in the scope of this project. |
 | Dante devices that can do **PTPv2**, or that do PTPv1 | Shown in Virgil's **Dante devices** section | Virgil can turn native PTPv2 on if the device supports it, but can use PTPv1 if necessary. |
-| Internet access while installing | | Internet access is not required for regular use, **only** for installation, and not even then with the [offline bundle](#install). |
+| Internet access while installing (usually) | | Internet access is not required for regular use, **only** for regular installation. For fully airgapped systems, we offer an [offline bundle](#install). |
 
 Virgil's PTP is not immune to the multicast handling issues that regular Dante clocks face. You should be familiar with IGMP snooping and queriers and how your network infrastructure handles multicast traffic before using Virgil. Virgil is not a replacement for Dante, it is an *extension* of it.
 
 ## Install
 
-On each Clock Box, running Debian 13, download the package for its architecture (amd64 or arm64) from the [latest release](https://github.com/BRCook/dante-virgil/releases/latest), and brcook-netaudio's from [netaudio's latest release](https://github.com/BRCook/netaudio/releases/latest), then:
+On each Clock Box (running Debian 13) download the package for its architecture (amd64 or arm64) from the [latest release](https://github.com/BRCook/dante-virgil/releases/latest), and brcook-netaudio's from [netaudio's latest release](https://github.com/BRCook/netaudio/releases/latest), then:
 
 ```bash
 sudo apt install ./brcook-netaudio_*_amd64.deb ./dante-virgil_*_amd64.deb   # Install, or update: keeps your settings
 sudo apt remove dante-virgil                       # Uninstall (purge, instead of remove, deletes your settings too)
 ```
 
-Without internet access, use the release's `dante-virgil-offline` bundle instead: it holds every Debian package Virgil needs. Copy it to the Clock Box, unpack it, and run `sudo ./install.sh` inside.
+Without internet access, use the `dante-virgil-offline` bundle instead: it holds every Debian package Virgil needs. Copy it to the Clock Box, unpack it, and run `sudo ./install.sh` inside.
 
 To check that a download is legitimate, run `gh attestation verify <file> --repo BRCook/dante-virgil` with GitHub's `gh` tool.
 
@@ -123,7 +123,7 @@ Then open either Clock Box at `http://<its address>` and enjoy the show.
 
 ## Using Virgil
 
-Every Clock Box serves the same web UI, showing the whole group. Without the password, the UI is read-only. Your browser will complain about the certificate unless you [use your own](docs/design.md#web-certificate).
+Every Clock Box serves the same web UI, showing the whole group. Without the password, the UI is read-only. Your browser will probably complain about the certificate unless you [use your own](docs/design.md#web-certificate).
 
 | Section          | What's there                                                                                         |
 |------------------|------------------------------------------------------------------------------------------------------|
